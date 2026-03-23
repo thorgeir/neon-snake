@@ -91,7 +91,15 @@ export class Game {
           this.state = 'running';
           this.hideOverlay();
         }
-        if (this.state === 'running') this.enqueueDirection(DIRS[key]);
+        if (this.state === 'running') {
+          const dir = DIRS[key];
+          const queued = this.inputQueue[0] ?? this.direction;
+          if (dir.x === queued.x && dir.y === queued.y) {
+            this.fireWeapon();
+          } else {
+            this.enqueueDirection(dir);
+          }
+        }
         return;
       }
       if (key === ' ') {
