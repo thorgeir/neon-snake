@@ -1,6 +1,6 @@
 import { AudioManager } from '../audio/AudioManager';
 import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
-import type { Direction, GameState, Point, PowerUp, Projectile, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
+import type { Direction, GameState, Particle, Point, PowerUp, Projectile, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
 import { samePoint } from '../utils/math';
 import { applyPowerUp, currentStepMs, effectiveWallMode } from './effects';
 import { GameRenderer } from './renderer';
@@ -32,11 +32,13 @@ export class Game {
   private weapon: WeaponState = null;
   private asteroids: Point[] = [];
   private projectiles: Projectile[] = [];
+  private particles: Particle[] = [];
   private effectClock = 0;
-  private pendingInstantTurn = false;
+  private inputQueue: Direction[] = [];
   private snake: Point[] = [];
   private previousSnake: Point[] = [];
   private direction: Direction = { x: 1, y: 0 };
+  private previousDirection: Direction = { x: 1, y: 0 };
   private queuedDirection: Direction = { x: 1, y: 0 };
   private food: Point = { x: 0, y: 0 };
   private portalA: Point = { x: 0, y: 0 };
@@ -82,7 +84,7 @@ export class Game {
           this.state = 'running';
           this.hideOverlay();
         }
-        if (this.state === 'running') this.applyDirectionNow(DIRS[key]);
+        if (this.state === 'running') this.enqueueDirection(DIRS[key]);
         return;
       }
       if (key === ' ') {
@@ -103,14 +105,11 @@ export class Game {
     });
   }
 
-  private applyDirectionNow(next: Direction): void {
-    const current = this.pendingInstantTurn ? this.queuedDirection : this.direction;
-    if (next.x === -current.x && next.y === -current.y) return;
-    this.queuedDirection = next;
-    if (!this.pendingInstantTurn && (next.x !== this.direction.x || next.y !== this.direction.y)) {
-      this.pendingInstantTurn = true;
-      this.accumulator = this.currentStepMs();
-    }
+  private enqueueDirection(next: Direction): void {
+    const last = this.inputQueue[this.inputQueue.length - 1] ?? this.queuedDirection;
+    if (next.x === -last.x && next.y === -last.y) return;
+    if (next.x === last.x && next.y === last.y) return;
+    if (this.inputQueue.length < 2) this.inputQueue.push(next);
   }
 
   private readonly frame = (time: number): void => {
@@ -121,6 +120,7 @@ export class Game {
     this.effectClock += delta;
     this.tickEffects();
     this.tickProjectiles(delta);
+    this.tickParticles(delta);
 
     if (this.state === 'running') {
       this.accumulator += delta;
@@ -153,9 +153,10 @@ export class Game {
     this.state = 'running';
     this.accumulator = 0;
     this.projectiles = [];
+    this.particles = [];
     this.activeEffect = null;
     this.weapon = null;
-    this.pendingInstantTurn = false;
+    this.inputQueue = [];
     this.resetRound();
     this.refreshHud();
     this.hideOverlay();
@@ -165,6 +166,7 @@ export class Game {
     this.snake = initialSnake();
     this.previousSnake = this.snake.map((segment) => ({ ...segment }));
     this.direction = { x: 1, y: 0 };
+    this.previousDirection = { x: 1, y: 0 };
     this.queuedDirection = { x: 1, y: 0 };
     ({ portalA: this.portalA, portalB: this.portalB } = initialPortals());
     this.asteroids = [];
@@ -176,8 +178,8 @@ export class Game {
 
   private step(): StepResult {
     this.previousSnake = this.snake.map((segment) => ({ ...segment }));
-    this.direction = this.queuedDirection;
-    this.pendingInstantTurn = false;
+    this.previousDirection = this.direction;
+    this.consumeNextDirection();
     let bounced = false;
     let newHead: Point = { x: this.snake[0].x + this.direction.x, y: this.snake[0].y + this.direction.y };
     let usedPortal = false;
@@ -232,6 +234,7 @@ export class Game {
     this.snake.unshift(newHead);
     if (growing) {
       this.score += 10;
+      this.spawnEatParticles(newHead);
       this.spawnFood();
       if (Math.random() < 0.45 && !this.powerUp) this.spawnPowerUp();
       if (this.score % 30 === 0 && this.asteroids.length < 6) this.spawnAsteroid();
@@ -251,6 +254,14 @@ export class Game {
     return { ateFood: growing, died: false, usedPortal, atePower, bounced };
   }
 
+  private consumeNextDirection(): void {
+    const next = this.inputQueue.shift();
+    if (!next) return;
+    if (next.x === -this.direction.x && next.y === -this.direction.y) return;
+    this.direction = next;
+    this.queuedDirection = next;
+  }
+
   private currentStepMs(): number {
     return currentStepMs(this.baseStepMs, this.activeEffect);
   }
@@ -261,6 +272,31 @@ export class Game {
 
   private tickEffects(): void {
     if (this.activeEffect && this.effectClock >= this.activeEffect.expiresAt) this.activeEffect = null;
+  }
+
+  private tickParticles(delta: number): void {
+    const dt = delta / 1000;
+    this.particles = this.particles
+      .map((p) => ({ ...p, x: p.x + p.vx * dt, y: p.y + p.vy * dt, ttl: p.ttl - delta }))
+      .filter((p) => p.ttl > 0);
+  }
+
+  private spawnEatParticles(at: Point): void {
+    const colors = ['#ff4fd8', '#ffffff', '#ffd84d'];
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI * 2 * i) / 10 + Math.random() * 0.5;
+      const speed = 2 + Math.random() * 2.5;
+      this.particles.push({
+        x: at.x + 0.5,
+        y: at.y + 0.5,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ttl: 320 + Math.random() * 180,
+        maxTtl: 500,
+        color: colors[i % colors.length],
+        size: 0.12 + Math.random() * 0.1,
+      });
+    }
   }
 
   private snapshot(): SpawnSnapshot {
@@ -331,15 +367,18 @@ export class Game {
       gridSize: GRID_SIZE,
       alpha,
       state: this.state,
+      timeMs: this.effectClock,
       snake: this.snake,
       previousSnake: this.previousSnake,
       direction: this.direction,
+      previousDirection: this.previousDirection,
       food: this.food,
       portalA: this.portalA,
       portalB: this.portalB,
       asteroids: this.asteroids,
       powerUp: this.powerUp,
       projectiles: this.projectiles,
+      particles: this.particles,
       weapon: this.weapon,
       activeEffect: this.activeEffect,
     });

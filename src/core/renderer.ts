@@ -1,5 +1,13 @@
-import type { Point, PowerType, RenderState } from '../types/game';
+import type { Direction, Particle, Point, PowerType, RenderState } from '../types/game';
 import { lerp } from '../utils/math';
+
+const angleForDirection = (direction: Direction): number => Math.atan2(direction.y, direction.x);
+const lerpAngle = (a: number, b: number, t: number): number => {
+  let diff = b - a;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+};
 
 export class GameRenderer {
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
@@ -30,7 +38,8 @@ export class GameRenderer {
     this.drawPortal(state.portalB, cell, '#ffd84d');
     this.drawFood(state.food, cell);
     if (state.powerUp) this.drawPowerUp(cell, state.powerUp.position, state.powerUp.type);
-    this.drawSnake(cell, alpha, state.snake, state.previousSnake, state.direction, state.weapon, state.activeEffect?.type ?? null);
+    this.drawParticles(cell, state.particles);
+    this.drawSnake(cell, alpha, state);
     this.drawProjectiles(cell, state.projectiles);
     if (state.state === 'paused') {
       ctx.fillStyle = 'rgba(4, 8, 20, 0.28)';
@@ -73,24 +82,52 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawSnake(cell: number, alpha: number, snake: Point[], previousSnake: Point[], direction: Point, weapon: RenderState['weapon'], effectType: 'bounce' | 'wrap' | 'slowmo' | null): void {
+  private drawParticles(cell: number, particles: Particle[]): void {
     const { ctx } = this;
+    for (const p of particles) {
+      const life = p.ttl / p.maxTtl;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, life);
+      ctx.fillStyle = p.color;
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x * cell, p.y * cell, p.size * life, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawSnake(cell: number, alpha: number, state: RenderState): void {
+    const { ctx } = this;
+    const { snake, previousSnake, direction, previousDirection, weapon, timeMs } = state;
     const palette = ['#4df7ff', '#70f2ff', '#94efff', '#b8f9ff'];
+    const headAngle = lerpAngle(angleForDirection(previousDirection), angleForDirection(direction), alpha);
+    const wiggle = Math.sin(timeMs / 120) * 0.08;
+
     for (let i = snake.length - 1; i >= 0; i--) {
       const current = snake[i]; const previous = previousSnake[i] ?? current;
       const x = lerp(previous.x, current.x, alpha) * cell; const y = lerp(previous.y, current.y, alpha) * cell;
       const padding = i === 0 ? cell * 0.1 : cell * 0.14; const size = cell - padding * 2; const radius = i === 0 ? 14 : 10;
-      const color = i === 0 ? (weapon ? '#ff4fd8' : effectType === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
-      ctx.save(); ctx.shadowBlur = i === 0 ? 28 : 18; ctx.shadowColor = color; ctx.fillStyle = color;
-      this.roundRect(x + padding, y + padding, size, size, radius); ctx.fill();
+      const color = i === 0 ? (weapon ? '#ff4fd8' : state.activeEffect?.type === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
+
       if (i === 0) {
-        const eyeR = cell * 0.055; const headCenterX = x + cell / 2; const headCenterY = y + cell / 2;
-        const dx = direction.x; const dy = direction.y; const sideX = dy; const sideY = -dx;
+        ctx.save();
+        ctx.translate(x + cell / 2, y + cell / 2);
+        ctx.rotate(headAngle + wiggle);
+        ctx.shadowBlur = 28; ctx.shadowColor = color; ctx.fillStyle = color;
+        this.roundRect(-size / 2, -size / 2, size, size, radius); ctx.fill();
+        const eyeR = cell * 0.055;
         ctx.fillStyle = '#09111e'; ctx.beginPath();
-        ctx.arc(headCenterX + (dx - sideX * 0.45) * cell * 0.16, headCenterY + (dy - sideY * 0.45) * cell * 0.16, eyeR, 0, Math.PI * 2);
-        ctx.arc(headCenterX + (dx + sideX * 0.45) * cell * 0.16, headCenterY + (dy + sideY * 0.45) * cell * 0.16, eyeR, 0, Math.PI * 2); ctx.fill();
+        ctx.arc(cell * 0.11, -cell * 0.08, eyeR, 0, Math.PI * 2);
+        ctx.arc(cell * 0.11, cell * 0.08, eyeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.save(); ctx.shadowBlur = 18; ctx.shadowColor = color; ctx.fillStyle = color;
+        this.roundRect(x + padding, y + padding, size, size, radius); ctx.fill();
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
 
