@@ -3,6 +3,7 @@ export type Direction = Point;
 export type WallMode = 'death' | 'wrap';
 export type GameState = 'ready' | 'running' | 'paused' | 'dead';
 export type PowerType = 'wrap' | 'slowmo' | 'magnet' | 'laser' | 'pistol' | 'shotgun' | 'auto';
+export type Mine = { x: number; y: number; armedAt: number };
 export type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean; atePower: boolean; bounced: boolean };
 export type ProjectileKind = 'beam' | 'bullet' | 'pellet';
 export type Projectile = { from: Point; to: Point; ttl: number; maxTtl: number; color: string; kind: ProjectileKind };
@@ -31,7 +32,7 @@ export type RenderState = {
   food: Point;
   portalA: Point;
   portalB: Point;
-  asteroids: Point[];
+  mines: Mine[];
   powerUp: PowerUp;
   projectiles: Projectile[];
   particles: Particle[];

@@ -1,11 +1,13 @@
 import { AudioManager } from '../audio/AudioManager';
 import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
-import type { Direction, GameState, Particle, Point, PowerUp, Projectile, ScorePopup, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
+import type { Direction, GameState, Mine, Particle, Point, PowerUp, Projectile, ScorePopup, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
 import { samePoint } from '../utils/math';
 import { applyPowerUp, currentStepMs, effectiveWallMode } from './effects';
 import { GameRenderer } from './renderer';
 import { initialPortals, initialSnake, randomFreeCell, randomPowerType, type SpawnSnapshot } from './spawn';
 import { fireWeapon as resolveWeaponFire } from './weapons';
+
+const MINE_ARM_DELAY = 2400;
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
@@ -30,7 +32,7 @@ export class Game {
   private powerUp: PowerUp = null;
   private activeEffect: TimedEffect = null;
   private weapon: WeaponState = null;
-  private asteroids: Point[] = [];
+  private mines: Mine[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
   private scorePopups: ScorePopup[] = [];
@@ -38,6 +40,7 @@ export class Game {
   private headPunch = 0;
   private deathFlash = 0;
   private effectClock = 0;
+  private nextMineSpawnAt = 0;
   private inputQueue: Direction[] = [];
   private snake: Point[] = [];
   private previousSnake: Point[] = [];
@@ -127,6 +130,7 @@ export class Game {
     this.tickParticles(delta);
     this.tickScorePopups(delta);
     this.tickJuice(delta);
+    if (this.state === 'running') this.tickMineSpawner();
 
     if (this.state === 'running') {
       this.accumulator += delta;
@@ -179,11 +183,12 @@ export class Game {
     this.previousDirection = { x: 1, y: 0 };
     this.queuedDirection = { x: 1, y: 0 };
     ({ portalA: this.portalA, portalB: this.portalB } = initialPortals());
-    this.asteroids = [];
+    this.mines = [];
     this.powerUp = null;
     this.spawnFood();
-    this.spawnAsteroid();
-    this.spawnAsteroid();
+    this.spawnMine();
+    this.spawnMine();
+    this.nextMineSpawnAt = this.effectClock + 3200;
   }
 
   private step(): StepResult {
@@ -215,13 +220,10 @@ export class Game {
       }
     }
 
-    const hitsAsteroid = this.asteroids.find((rock) => samePoint(rock, newHead));
-    if (hitsAsteroid) {
-      if (false) {
-      } else {
-        this.updateBest();
-        return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
-      }
+    const armedMine = this.mines.find((mine) => mine.armedAt <= this.effectClock && mine.x === newHead.x && mine.y === newHead.y);
+    if (armedMine) {
+      this.updateBest();
+      return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
     }
 
     const magnetized = this.activeEffect?.type === 'magnet' && Math.abs(newHead.x - this.food.x) <= 1 && Math.abs(newHead.y - this.food.y) <= 1;
@@ -236,13 +238,11 @@ export class Game {
     this.snake.unshift(newHead);
     if (growing) {
       this.score += 10;
-      this.spawnScorePopup(newHead, 10, '#ffffff');
       const scorePoint = { ...this.food };
       this.spawnScorePopup(scorePoint, 10, '#ffffff');
       this.spawnEatParticles(scorePoint);
       this.spawnFood();
       if (Math.random() < 0.45 && !this.powerUp) this.spawnPowerUp();
-      if (this.score % 20 === 0 && this.asteroids.length < 10) { this.spawnAsteroid(); if (Math.random() < 0.6 && this.asteroids.length < 10) this.spawnAsteroid(); }
       this.updateBest();
     } else {
       this.snake.pop();
@@ -279,6 +279,14 @@ export class Game {
     if (this.activeEffect && this.effectClock >= this.activeEffect.expiresAt) this.activeEffect = null;
   }
 
+  private tickMineSpawner(): void {
+    if (this.effectClock < this.nextMineSpawnAt) return;
+    this.spawnMine();
+    const activeCount = this.mines.filter((mine) => mine.armedAt <= this.effectClock).length;
+    const baseDelay = activeCount > 5 ? 3600 + (activeCount - 5) * 800 : 1800 + activeCount * 180;
+    this.nextMineSpawnAt = this.effectClock + baseDelay + Math.random() * 1200;
+  }
+
   private tickParticles(delta: number): void {
     const dt = delta / 1000;
     this.particles = this.particles
@@ -297,14 +305,6 @@ export class Game {
     this.eatFlash = Math.max(0, this.eatFlash - delta / 180);
     this.headPunch = Math.max(0, this.headPunch - delta / 140);
     this.deathFlash = Math.max(0, this.deathFlash - delta / 260);
-  }
-
-  private spawnDeathScene(): void {
-    this.deathFlash = 1;
-    for (const seg of this.snake) {
-      this.spawnExplosion(seg, '#ff4fd8', 10, 6.5);
-    }
-    this.scorePopups.push({ x: this.snake[0].x + 0.5, y: this.snake[0].y + 0.2, value: this.score, color: '#ff4fd8', ttl: 1100, maxTtl: 1100, scale: 1.4 });
   }
 
   private spawnScorePopup(at: Point, value: number, color: string): void {
@@ -355,10 +355,16 @@ export class Game {
     }
   }
 
+  private spawnDeathScene(): void {
+    this.deathFlash = 1;
+    for (const seg of this.snake) this.spawnExplosion(seg, '#ff4fd8', 10, 6.5);
+    this.scorePopups.push({ x: this.snake[0].x + 0.5, y: this.snake[0].y + 0.2, value: this.score, color: '#ff4fd8', ttl: 1100, maxTtl: 1100, scale: 1.4 });
+  }
+
   private snapshot(): SpawnSnapshot {
     return {
       snake: this.snake,
-      asteroids: this.asteroids,
+      mines: this.mines,
       food: this.food,
       portalA: this.portalA,
       portalB: this.portalB,
@@ -366,20 +372,35 @@ export class Game {
     };
   }
 
+  private isSafeMineSpawn(point: Point): boolean {
+    for (let i = 1; i <= 3; i++) {
+      if (point.x === this.snake[0].x + this.direction.x * i && point.y === this.snake[0].y + this.direction.y * i) return false;
+    }
+    return !this.snake.some((seg) => Math.abs(seg.x - point.x) + Math.abs(seg.y - point.y) <= 1);
+  }
+
   private spawnFood(): void { this.food = randomFreeCell(this.snapshot()); }
-  private spawnAsteroid(): void { this.asteroids.push(randomFreeCell(this.snapshot())); }
+  private spawnMine(): void {
+    let tries = 0;
+    let point = randomFreeCell(this.snapshot());
+    while (tries < 30 && !this.isSafeMineSpawn(point)) {
+      point = randomFreeCell(this.snapshot());
+      tries += 1;
+    }
+    this.mines.push({ ...point, armedAt: this.effectClock + MINE_ARM_DELAY });
+  }
   private spawnPowerUp(): void { this.powerUp = { position: randomFreeCell(this.snapshot()), type: randomPowerType() }; }
   private relocatePortals(): void { this.portalA = randomFreeCell(this.snapshot()); this.portalB = randomFreeCell(this.snapshot()); }
 
   private fireWeapon(): void {
-    const result = resolveWeaponFire(this.weapon, this.snake[0], this.direction, this.asteroids);
+    const result = resolveWeaponFire(this.weapon, this.snake[0], this.direction, this.mines.map(({ x, y }) => ({ x, y })));
     if (!result) return;
+    const hitKeys = new Set(result.hits.map((hit) => `${hit.x},${hit.y}`));
     this.weapon = result.weapon;
-    this.asteroids = result.asteroids;
+    this.mines = this.mines.filter((mine) => !hitKeys.has(`${mine.x},${mine.y}`));
     this.projectiles.push(...result.projectiles);
     if (result.hits.length > 0) {
-      const points = result.hits.length * 5;
-      this.score += points;
+      this.score += result.hits.length * 5;
       for (const hit of result.hits) {
         this.spawnExplosion(hit, '#ff9f40', 18, 8.5);
         this.spawnScorePopup(hit, 5, '#ff9f40');
@@ -398,8 +419,7 @@ export class Game {
     this.scoreEl.textContent = String(this.score);
     this.bestEl.textContent = String(this.best);
     this.speedEl.textContent = `${(BASE_STEP_MS / this.currentStepMs()).toFixed(1)}x`;
-    const mode = this.effectiveWallMode();
-    this.wallsEl.textContent = mode === 'death' ? 'Deadly' : mode === 'wrap' ? 'Wrap' : 'Bounce';
+    this.wallsEl.textContent = this.effectiveWallMode() === 'death' ? 'Deadly' : 'Wrap';
     this.powerEl.textContent = this.activeEffect ? this.activeEffect.type.toUpperCase() : this.weapon ? `${this.weapon.type.toUpperCase()} ${this.weapon.ammo}` : 'None';
   }
 
@@ -442,7 +462,7 @@ export class Game {
       food: this.food,
       portalA: this.portalA,
       portalB: this.portalB,
-      asteroids: this.asteroids,
+      mines: this.mines,
       powerUp: this.powerUp,
       projectiles: this.projectiles,
       particles: this.particles,

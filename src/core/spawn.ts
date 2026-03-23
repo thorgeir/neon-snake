@@ -1,10 +1,10 @@
 import { GRID_SIZE, POWERUP_TYPES } from '../config/game';
-import type { Point, PowerType, PowerUp } from '../types/game';
+import type { Mine, Point, PowerType, PowerUp } from '../types/game';
 import { rand } from '../utils/math';
 
 export type SpawnSnapshot = {
   snake: Point[];
-  asteroids: Point[];
+  mines: Mine[];
   food: Point;
   portalA: Point;
   portalB: Point;
@@ -14,7 +14,7 @@ export type SpawnSnapshot = {
 export function randomFreeCell(snapshot: SpawnSnapshot): Point {
   const blocked = new Set<string>([
     ...snapshot.snake.map((p) => `${p.x},${p.y}`),
-    ...snapshot.asteroids.map((p) => `${p.x},${p.y}`),
+    ...snapshot.mines.map((p) => `${p.x},${p.y}`),
     `${snapshot.food.x},${snapshot.food.y}`,
     `${snapshot.portalA.x},${snapshot.portalA.y}`,
     `${snapshot.portalB.x},${snapshot.portalB.y}`,

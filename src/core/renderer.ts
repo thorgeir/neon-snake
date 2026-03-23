@@ -50,7 +50,7 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    for (const rock of state.asteroids) this.drawMine(rock, cell, state.timeMs);
+    for (const rock of state.mines) this.drawMine(rock, cell, state.timeMs);
     this.drawPortal(state.portalA, cell, '#ffd84d');
     this.drawPortal(state.portalB, cell, '#ffd84d');
     this.drawFood(state.food, cell, state.activeEffect?.type === 'magnet');
