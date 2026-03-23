@@ -1,36 +1,15 @@
 import { AudioManager } from '../audio/AudioManager';
-
-type Point = { x: number; y: number };
-type Direction = Point;
-type WallMode = 'death' | 'wrap' | 'bounce';
-type GameState = 'ready' | 'running' | 'paused' | 'dead';
-type PowerType = 'wrap' | 'bounce' | 'slowmo' | 'laser' | 'pistol' | 'shotgun' | 'auto';
-type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean; atePower: boolean; bounced: boolean };
-type Projectile = { from: Point; to: Point; ttl: number; color: string };
-type PowerUp = { position: Point; type: PowerType } | null;
-type WeaponState = { type: Extract<PowerType, 'laser' | 'pistol' | 'shotgun' | 'auto'>; ammo: number } | null;
-type TimedEffect = { type: Extract<PowerType, 'wrap' | 'bounce' | 'slowmo'>; expiresAt: number } | null;
-
-const GRID_SIZE = 20;
-const BASE_STEP_MS = 170;
-const MIN_STEP_MS = 70;
-const MAX_STEP_MS = 260;
-const LOCAL_STORAGE_KEY = 'neon-snake-best-score';
-const POWERUP_TYPES: PowerType[] = ['wrap', 'bounce', 'slowmo', 'laser', 'pistol', 'shotgun', 'auto'];
-const DIRS: Record<string, Direction> = {
-  ArrowUp: { x: 0, y: -1 },
-  ArrowDown: { x: 0, y: 1 },
-  ArrowLeft: { x: -1, y: 0 },
-  ArrowRight: { x: 1, y: 0 },
-};
-
-const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-const rand = (n: number): number => Math.floor(Math.random() * n);
+import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
+import type { Direction, GameState, Point, PowerUp, Projectile, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
+import { samePoint } from '../utils/math';
+import { applyPowerUp, currentStepMs, effectiveWallMode } from './effects';
+import { GameRenderer } from './renderer';
+import { initialPortals, initialSnake, randomFreeCell, randomPowerType, type SpawnSnapshot } from './spawn';
+import { fireWeapon as resolveWeaponFire } from './weapons';
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
-  private readonly ctx: CanvasRenderingContext2D;
+  private readonly renderer: GameRenderer;
   private readonly scoreEl: HTMLElement;
   private readonly bestEl: HTMLElement;
   private readonly speedEl: HTMLElement;
@@ -55,7 +34,6 @@ export class Game {
   private projectiles: Projectile[] = [];
   private effectClock = 0;
   private pendingInstantTurn = false;
-
   private snake: Point[] = [];
   private previousSnake: Point[] = [];
   private direction: Direction = { x: 1, y: 0 };
@@ -68,7 +46,7 @@ export class Game {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context unavailable');
-    this.ctx = ctx;
+    this.renderer = new GameRenderer(ctx);
     this.scoreEl = this.byId('score');
     this.bestEl = this.byId('best');
     this.speedEl = this.byId('speed');
@@ -140,7 +118,6 @@ export class Game {
     let delta = time - this.lastFrameTime;
     this.lastFrameTime = time;
     if (delta > 120) delta = 120;
-
     this.effectClock += delta;
     this.tickEffects();
     this.tickProjectiles(delta);
@@ -185,12 +162,11 @@ export class Game {
   }
 
   private resetRound(): void {
-    this.snake = [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }];
+    this.snake = initialSnake();
     this.previousSnake = this.snake.map((segment) => ({ ...segment }));
     this.direction = { x: 1, y: 0 };
     this.queuedDirection = { x: 1, y: 0 };
-    this.portalA = { x: 4, y: 4 };
-    this.portalB = { x: 15, y: 15 };
+    ({ portalA: this.portalA, portalB: this.portalB } = initialPortals());
     this.asteroids = [];
     this.powerUp = null;
     this.spawnFood();
@@ -265,7 +241,9 @@ export class Game {
     }
 
     if (atePower && this.powerUp) {
-      this.applyPowerUp(this.powerUp.type);
+      const next = applyPowerUp(this.powerUp.type, this.effectClock);
+      this.activeEffect = next.activeEffect ?? this.activeEffect;
+      this.weapon = next.weapon ?? this.weapon;
       this.powerUp = null;
     }
 
@@ -274,78 +252,39 @@ export class Game {
   }
 
   private currentStepMs(): number {
-    return this.activeEffect?.type === 'slowmo' ? Math.min(MAX_STEP_MS + 70, this.baseStepMs * 1.6) : this.baseStepMs;
+    return currentStepMs(this.baseStepMs, this.activeEffect);
   }
 
   private effectiveWallMode(): WallMode {
-    if (this.activeEffect?.type === 'wrap') return 'wrap';
-    if (this.activeEffect?.type === 'bounce') return 'bounce';
-    return this.wallMode;
+    return effectiveWallMode(this.wallMode, this.activeEffect);
   }
 
   private tickEffects(): void {
     if (this.activeEffect && this.effectClock >= this.activeEffect.expiresAt) this.activeEffect = null;
   }
 
-  private spawnFood(): void { this.food = this.randomFreeCell(); }
-  private spawnAsteroid(): void { this.asteroids.push(this.randomFreeCell()); }
-  private spawnPowerUp(): void { this.powerUp = { position: this.randomFreeCell(), type: POWERUP_TYPES[rand(POWERUP_TYPES.length)] }; }
-
-  private relocatePortals(): void {
-    this.portalA = this.randomFreeCell();
-    this.portalB = this.randomFreeCell();
+  private snapshot(): SpawnSnapshot {
+    return {
+      snake: this.snake,
+      asteroids: this.asteroids,
+      food: this.food,
+      portalA: this.portalA,
+      portalB: this.portalB,
+      powerUp: this.powerUp,
+    };
   }
 
-  private randomFreeCell(): Point {
-    const blocked = new Set<string>([
-      ...this.snake.map((p) => `${p.x},${p.y}`),
-      ...this.asteroids.map((p) => `${p.x},${p.y}`),
-      `${this.food.x},${this.food.y}`,
-      `${this.portalA.x},${this.portalA.y}`,
-      `${this.portalB.x},${this.portalB.y}`,
-      ...(this.powerUp ? [`${this.powerUp.position.x},${this.powerUp.position.y}`] : []),
-    ]);
-    let spot: Point;
-    do { spot = { x: rand(GRID_SIZE), y: rand(GRID_SIZE) }; } while (blocked.has(`${spot.x},${spot.y}`));
-    return spot;
-  }
-
-  private applyPowerUp(type: PowerType): void {
-    if (type === 'wrap' || type === 'bounce' || type === 'slowmo') {
-      this.activeEffect = { type, expiresAt: this.effectClock + 8000 };
-      return;
-    }
-    const ammo = type === 'laser' ? 3 : type === 'pistol' ? 6 : type === 'shotgun' ? 3 : 14;
-    this.weapon = { type, ammo };
-  }
+  private spawnFood(): void { this.food = randomFreeCell(this.snapshot()); }
+  private spawnAsteroid(): void { this.asteroids.push(randomFreeCell(this.snapshot())); }
+  private spawnPowerUp(): void { this.powerUp = { position: randomFreeCell(this.snapshot()), type: randomPowerType() }; }
+  private relocatePortals(): void { this.portalA = randomFreeCell(this.snapshot()); this.portalB = randomFreeCell(this.snapshot()); }
 
   private fireWeapon(): void {
-    if (!this.weapon) return;
-    const head = this.snake[0];
-    const removed: Point[] = [];
-    const color = this.weapon.type === 'laser' ? '#ff4fd8' : this.weapon.type === 'shotgun' ? '#ffd84d' : this.weapon.type === 'auto' ? '#9b6bff' : '#4df7ff';
-    const lanes = this.weapon.type === 'shotgun'
-      ? [0, -1, 1]
-      : [0];
-
-    for (const lane of lanes) {
-      for (let i = 1; i < GRID_SIZE; i++) {
-        const target = { x: head.x + this.direction.x * i + (this.direction.y !== 0 ? lane : 0), y: head.y + this.direction.y * i + (this.direction.x !== 0 ? lane : 0) };
-        if (target.x < 0 || target.x >= GRID_SIZE || target.y < 0 || target.y >= GRID_SIZE) break;
-        const rockIndex = this.asteroids.findIndex((rock) => samePoint(rock, target));
-        if (rockIndex >= 0) {
-          removed.push(this.asteroids[rockIndex]);
-          this.asteroids.splice(rockIndex, 1);
-          if (this.weapon.type !== 'laser') break;
-        }
-      }
-    }
-
-    const maxDistance = this.weapon.type === 'pistol' ? 4 : this.weapon.type === 'auto' ? 6 : GRID_SIZE;
-    this.projectiles.push({ from: { ...head }, to: { x: head.x + this.direction.x * maxDistance, y: head.y + this.direction.y * maxDistance }, ttl: 120, color });
-    this.weapon.ammo -= 1;
-    if (this.weapon.ammo <= 0) this.weapon = null;
-    if (removed.length === 0 && this.weapon?.type === 'laser') this.projectiles[0].ttl = 180;
+    const result = resolveWeaponFire(this.weapon, this.snake[0], this.direction, this.asteroids);
+    if (!result) return;
+    this.weapon = result.weapon;
+    this.asteroids = result.asteroids;
+    this.projectiles.push(result.projectile);
     this.audio.play('shoot');
     this.refreshHud();
   }
@@ -360,8 +299,7 @@ export class Game {
     this.speedEl.textContent = `${(BASE_STEP_MS / this.currentStepMs()).toFixed(1)}x`;
     const mode = this.effectiveWallMode();
     this.wallsEl.textContent = mode === 'death' ? 'Deadly' : mode === 'wrap' ? 'Wrap' : 'Bounce';
-    const effectLabel = this.activeEffect ? this.activeEffect.type.toUpperCase() : this.weapon ? `${this.weapon.type.toUpperCase()} ${this.weapon.ammo}` : 'None';
-    this.powerEl.textContent = effectLabel;
+    this.powerEl.textContent = this.activeEffect ? this.activeEffect.type.toUpperCase() : this.weapon ? `${this.weapon.type.toUpperCase()} ${this.weapon.ammo}` : 'None';
   }
 
   private loadBest(): number {
@@ -387,102 +325,23 @@ export class Game {
   private hideOverlay(): void { this.overlay.hidden = true; }
 
   private draw(alpha: number): void {
-    const ctx = this.ctx;
-    const { width, height } = this.canvas;
-    const cell = width / GRID_SIZE;
-    ctx.clearRect(0, 0, width, height);
-    const bg = ctx.createLinearGradient(0, 0, 0, height);
-    bg.addColorStop(0, this.activeEffect?.type === 'slowmo' ? '#1b123a' : '#0a1230');
-    bg.addColorStop(1, '#050914');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
-
-    ctx.save(); ctx.strokeStyle = 'rgba(77, 247, 255, 0.08)'; ctx.lineWidth = 1;
-    for (let i = 0; i <= GRID_SIZE; i++) {
-      const p = i * cell;
-      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, height); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(width, p); ctx.stroke();
-    }
-    ctx.restore();
-
-    for (const rock of this.asteroids) this.drawAsteroid(rock, cell);
-    this.drawPortal(this.portalA, cell, '#ffd84d');
-    this.drawPortal(this.portalB, cell, '#ffd84d');
-    this.drawFood(cell);
-    if (this.powerUp) this.drawPowerUp(cell, this.powerUp);
-    this.drawSnake(cell, alpha);
-    this.drawProjectiles(cell);
-    if (this.state === 'paused') { ctx.fillStyle = 'rgba(4, 8, 20, 0.28)'; ctx.fillRect(0, 0, width, height); }
-  }
-
-  private drawAsteroid(point: Point, cell: number): void {
-    const ctx = this.ctx;
-    const x = point.x * cell + cell * 0.16; const y = point.y * cell + cell * 0.16; const size = cell * 0.68;
-    ctx.save(); ctx.fillStyle = '#ff9f40'; ctx.shadowBlur = 18; ctx.shadowColor = '#ff9f40';
-    this.roundRect(ctx, x, y, size, size, 8); ctx.fill(); ctx.restore();
-  }
-
-  private drawPowerUp(cell: number, powerUp: { position: Point; type: PowerType }): void {
-    const color = powerUp.type === 'wrap' ? '#4df7ff' : powerUp.type === 'bounce' ? '#ffd84d' : powerUp.type === 'slowmo' ? '#9b6bff' : '#ff4fd8';
-    const ctx = this.ctx;
-    const x = powerUp.position.x * cell + cell / 2; const y = powerUp.position.y * cell + cell / 2;
-    ctx.save(); ctx.shadowBlur = 24; ctx.shadowColor = color; ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, y, cell * 0.22, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0b1120'; ctx.font = `${cell * 0.28}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(powerUp.type[0].toUpperCase(), x, y + 1); ctx.restore();
-  }
-
-  private drawPortal(point: Point, cell: number, color: string): void {
-    const ctx = this.ctx;
-    const x = point.x * cell + cell / 2; const y = point.y * cell + cell / 2; const radius = cell * 0.26;
-    ctx.save(); ctx.shadowBlur = 24; ctx.shadowColor = color; ctx.strokeStyle = color; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, radius * 0.55, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawFood(cell: number): void {
-    const ctx = this.ctx;
-    const cx = this.food.x * cell + cell / 2; const cy = this.food.y * cell + cell / 2; const r = cell * 0.2;
-    ctx.save(); ctx.fillStyle = '#ff4fd8'; ctx.shadowBlur = 28; ctx.shadowColor = '#ff4fd8';
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.28, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-
-  private drawSnake(cell: number, alpha: number): void {
-    const ctx = this.ctx;
-    const palette = ['#4df7ff', '#70f2ff', '#94efff', '#b8f9ff'];
-    for (let i = this.snake.length - 1; i >= 0; i--) {
-      const current = this.snake[i]; const previous = this.previousSnake[i] ?? current;
-      const x = lerp(previous.x, current.x, alpha) * cell; const y = lerp(previous.y, current.y, alpha) * cell;
-      const padding = i === 0 ? cell * 0.1 : cell * 0.14; const size = cell - padding * 2; const radius = i === 0 ? 14 : 10;
-      const color = i === 0 ? (this.weapon ? '#ff4fd8' : this.activeEffect?.type === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
-      ctx.save(); ctx.shadowBlur = i === 0 ? 28 : 18; ctx.shadowColor = color; ctx.fillStyle = color;
-      this.roundRect(ctx, x + padding, y + padding, size, size, radius); ctx.fill();
-      if (i === 0) {
-        const eyeR = cell * 0.055; const headCenterX = x + cell / 2; const headCenterY = y + cell / 2;
-        const dx = this.direction.x; const dy = this.direction.y; const sideX = dy; const sideY = -dx;
-        ctx.fillStyle = '#09111e'; ctx.beginPath();
-        ctx.arc(headCenterX + (dx - sideX * 0.45) * cell * 0.16, headCenterY + (dy - sideY * 0.45) * cell * 0.16, eyeR, 0, Math.PI * 2);
-        ctx.arc(headCenterX + (dx + sideX * 0.45) * cell * 0.16, headCenterY + (dy + sideY * 0.45) * cell * 0.16, eyeR, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-    }
-  }
-
-  private drawProjectiles(cell: number): void {
-    const ctx = this.ctx;
-    for (const beam of this.projectiles) {
-      ctx.save(); ctx.strokeStyle = beam.color; ctx.lineWidth = 5; ctx.shadowBlur = 18; ctx.shadowColor = beam.color;
-      ctx.beginPath();
-      ctx.moveTo((beam.from.x + 0.5) * cell, (beam.from.y + 0.5) * cell);
-      ctx.lineTo((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell);
-      ctx.stroke(); ctx.restore();
-    }
-  }
-
-  private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-    const radius = Math.min(r, w / 2, h / 2);
-    ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.arcTo(x + w, y, x + w, y + h, radius); ctx.arcTo(x + w, y + h, x, y + h, radius); ctx.arcTo(x, y + h, x, y, radius); ctx.arcTo(x, y, x + w, y, radius); ctx.closePath();
+    this.renderer.draw({
+      width: this.canvas.width,
+      height: this.canvas.height,
+      gridSize: GRID_SIZE,
+      alpha,
+      state: this.state,
+      snake: this.snake,
+      previousSnake: this.previousSnake,
+      direction: this.direction,
+      food: this.food,
+      portalA: this.portalA,
+      portalB: this.portalB,
+      asteroids: this.asteroids,
+      powerUp: this.powerUp,
+      projectiles: this.projectiles,
+      weapon: this.weapon,
+      activeEffect: this.activeEffect,
+    });
   }
 }

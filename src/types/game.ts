@@ -1,0 +1,31 @@
+export type Point = { x: number; y: number };
+export type Direction = Point;
+export type WallMode = 'death' | 'wrap' | 'bounce';
+export type GameState = 'ready' | 'running' | 'paused' | 'dead';
+export type PowerType = 'wrap' | 'bounce' | 'slowmo' | 'laser' | 'pistol' | 'shotgun' | 'auto';
+export type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean; atePower: boolean; bounced: boolean };
+export type Projectile = { from: Point; to: Point; ttl: number; color: string };
+export type PowerUp = { position: Point; type: PowerType } | null;
+export type WeaponType = Extract<PowerType, 'laser' | 'pistol' | 'shotgun' | 'auto'>;
+export type WeaponState = { type: WeaponType; ammo: number } | null;
+export type TimedEffectType = Extract<PowerType, 'wrap' | 'bounce' | 'slowmo'>;
+export type TimedEffect = { type: TimedEffectType; expiresAt: number } | null;
+
+export type RenderState = {
+  width: number;
+  height: number;
+  gridSize: number;
+  alpha: number;
+  state: GameState;
+  snake: Point[];
+  previousSnake: Point[];
+  direction: Direction;
+  food: Point;
+  portalA: Point;
+  portalB: Point;
+  asteroids: Point[];
+  powerUp: PowerUp;
+  projectiles: Projectile[];
+  weapon: WeaponState;
+  activeEffect: TimedEffect;
+};
