@@ -242,10 +242,11 @@ export class Game {
     this.snake.unshift(newHead);
     if (growing) {
       this.score += 10;
+      this.spawnScorePopup(newHead, 10, '#ffffff');
       this.spawnEatParticles(newHead);
       this.spawnFood();
       if (Math.random() < 0.45 && !this.powerUp) this.spawnPowerUp();
-      if (this.score % 30 === 0 && this.asteroids.length < 6) this.spawnAsteroid();
+      if (this.score % 20 === 0 && this.asteroids.length < 10) { this.spawnAsteroid(); if (Math.random() < 0.6 && this.asteroids.length < 10) this.spawnAsteroid(); }
       this.updateBest();
     } else {
       this.snake.pop();
@@ -306,7 +307,6 @@ export class Game {
   }
 
   private spawnExplosion(at: Point, color: string, count: number, speedBase: number): void {
-    this.spawnScorePopup(at, 10, '#ffffff');
     this.particles.push({ x: at.x + 0.5, y: at.y + 0.5, vx: 0, vy: 0, ttl: 340, maxTtl: 340, color, size: 28, kind: 'ring' });
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.45;

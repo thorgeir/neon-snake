@@ -40,7 +40,7 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    for (const rock of state.asteroids) this.drawAsteroid(rock, cell);
+    for (const rock of state.asteroids) this.drawMine(rock, cell);
     this.drawPortal(state.portalA, cell, '#ffd84d');
     this.drawPortal(state.portalB, cell, '#ffd84d');
     this.drawFood(state.food, cell);
@@ -55,11 +55,32 @@ export class GameRenderer {
     }
   }
 
-  private drawAsteroid(point: Point, cell: number): void {
+  private drawMine(point: Point, cell: number): void {
     const { ctx } = this;
-    const x = point.x * cell + cell * 0.16; const y = point.y * cell + cell * 0.16; const size = cell * 0.68;
-    ctx.save(); ctx.fillStyle = '#ff9f40'; ctx.shadowBlur = 18; ctx.shadowColor = '#ff9f40';
-    this.roundRect(x, y, size, size, 8); ctx.fill(); ctx.restore();
+    const cx = point.x * cell + cell / 2;
+    const cy = point.y * cell + cell / 2;
+    const r = cell * 0.18;
+    ctx.save();
+    ctx.strokeStyle = '#ff9f40';
+    ctx.fillStyle = '#ff5f2e';
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = '#ff6f3c';
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * r * 0.7, cy + Math.sin(angle) * r * 0.7);
+      ctx.lineTo(cx + Math.cos(angle) * r * 1.85, cy + Math.sin(angle) * r * 1.85);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd84d';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawPowerUp(cell: number, position: Point, type: PowerType): void {
