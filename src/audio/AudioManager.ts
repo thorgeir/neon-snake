@@ -1,4 +1,4 @@
-type DrumKind = 'eat' | 'die' | 'portal' | 'pause';
+type DrumKind = 'eat' | 'die' | 'portal' | 'pause' | 'shoot' | 'powerup' | 'bounce';
 
 export class AudioManager {
   private context: AudioContext | null = null;
@@ -17,14 +17,17 @@ export class AudioManager {
     const ctx = this.getContext();
     if (ctx.state === 'suspended') void ctx.resume();
     switch (kind) {
-      case 'eat': this.kick(ctx, 0, 165, 0.18); this.hat(ctx, 0.02, 0.06, 0.04); break;
-      case 'die': this.kick(ctx, 0, 110, 0.32); this.snare(ctx, 0.04, 0.18, 0.22); break;
-      case 'portal': this.tom(ctx, 0, 240, 0.12); this.tom(ctx, 0.06, 340, 0.1); break;
+      case 'eat': this.kick(ctx, 0, 180, 0.14, 0.7); this.tom(ctx, 0.045, 280, 0.08, 0.18); break;
+      case 'die': this.kick(ctx, 0, 110, 0.32, 0.95); this.snare(ctx, 0.04, 0.18, 0.22); break;
+      case 'portal': this.tom(ctx, 0, 240, 0.12, 0.25); this.tom(ctx, 0.06, 340, 0.1, 0.2); break;
       case 'pause': this.hat(ctx, 0, 0.04, 0.02); break;
+      case 'shoot': this.hat(ctx, 0, 0.05, 0.06); this.tom(ctx, 0.015, 220, 0.06, 0.12); break;
+      case 'powerup': this.tom(ctx, 0, 280, 0.1, 0.22); this.tom(ctx, 0.06, 360, 0.1, 0.2); break;
+      case 'bounce': this.tom(ctx, 0, 180, 0.08, 0.18); break;
     }
   }
 
-  private kick(ctx: AudioContext, offset: number, startFreq: number, duration: number): void {
+  private kick(ctx: AudioContext, offset: number, startFreq: number, duration: number, peak: number): void {
     const now = ctx.currentTime + offset;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -32,7 +35,7 @@ export class AudioManager {
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(42, now + duration);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.9, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now); osc.stop(now + duration + 0.02);
@@ -52,15 +55,15 @@ export class AudioManager {
 
   private hat(ctx: AudioContext, offset: number, duration: number, volume: number): void { this.snare(ctx, offset, duration, volume); }
 
-  private tom(ctx: AudioContext, offset: number, freq: number, duration: number): void {
+  private tom(ctx: AudioContext, offset: number, freq: number, duration: number, volume: number): void {
     const now = ctx.currentTime + offset;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.7, now + duration);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + duration);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now); osc.stop(now + duration + 0.02);

@@ -2,16 +2,21 @@ import { AudioManager } from '../audio/AudioManager';
 
 type Point = { x: number; y: number };
 type Direction = Point;
-type WallMode = 'death' | 'wrap';
+type WallMode = 'death' | 'wrap' | 'bounce';
 type GameState = 'ready' | 'running' | 'paused' | 'dead';
-type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean };
+type PowerType = 'wrap' | 'bounce' | 'slowmo' | 'laser' | 'pistol' | 'shotgun' | 'auto';
+type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean; atePower: boolean; bounced: boolean };
+type Projectile = { from: Point; to: Point; ttl: number; color: string };
+type PowerUp = { position: Point; type: PowerType } | null;
+type WeaponState = { type: Extract<PowerType, 'laser' | 'pistol' | 'shotgun' | 'auto'>; ammo: number } | null;
+type TimedEffect = { type: Extract<PowerType, 'wrap' | 'bounce' | 'slowmo'>; expiresAt: number } | null;
 
 const GRID_SIZE = 20;
 const BASE_STEP_MS = 170;
 const MIN_STEP_MS = 70;
 const MAX_STEP_MS = 260;
 const LOCAL_STORAGE_KEY = 'neon-snake-best-score';
-
+const POWERUP_TYPES: PowerType[] = ['wrap', 'bounce', 'slowmo', 'laser', 'pistol', 'shotgun', 'auto'];
 const DIRS: Record<string, Direction> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
@@ -21,6 +26,7 @@ const DIRS: Record<string, Direction> = {
 
 const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const rand = (n: number): number => Math.floor(Math.random() * n);
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
@@ -29,6 +35,7 @@ export class Game {
   private readonly bestEl: HTMLElement;
   private readonly speedEl: HTMLElement;
   private readonly wallsEl: HTMLElement;
+  private readonly powerEl: HTMLElement;
   private readonly overlay: HTMLElement;
   private readonly overlayTitle: HTMLElement;
   private readonly overlayText: HTMLElement;
@@ -38,9 +45,16 @@ export class Game {
   private wallMode: WallMode = 'death';
   private score = 0;
   private best = 0;
-  private stepMs = BASE_STEP_MS;
+  private baseStepMs = BASE_STEP_MS;
   private accumulator = 0;
   private lastFrameTime = 0;
+  private powerUp: PowerUp = null;
+  private activeEffect: TimedEffect = null;
+  private weapon: WeaponState = null;
+  private asteroids: Point[] = [];
+  private projectiles: Projectile[] = [];
+  private effectClock = 0;
+  private pendingInstantTurn = false;
 
   private snake: Point[] = [];
   private previousSnake: Point[] = [];
@@ -59,6 +73,7 @@ export class Game {
     this.bestEl = this.byId('best');
     this.speedEl = this.byId('speed');
     this.wallsEl = this.byId('walls');
+    this.powerEl = this.byId('power');
     this.overlay = this.byId('overlay');
     this.overlayTitle = this.byId('overlayTitle');
     this.overlayText = this.byId('overlayText');
@@ -66,6 +81,7 @@ export class Game {
     this.resetRound();
     this.bindEvents();
     this.refreshHud();
+    this.hideOverlay();
     this.draw(1);
   }
 
@@ -88,7 +104,7 @@ export class Game {
           this.state = 'running';
           this.hideOverlay();
         }
-        if (this.state === 'running') this.queueDirection(DIRS[key]);
+        if (this.state === 'running') this.applyDirectionNow(DIRS[key]);
         return;
       }
       if (key === ' ') {
@@ -102,15 +118,21 @@ export class Game {
         return;
       }
       if (key.toLowerCase() === 'w') { this.wallMode = this.wallMode === 'death' ? 'wrap' : 'death'; this.refreshHud(); return; }
-      if (key.toLowerCase() === 'a') { this.stepMs = Math.max(MIN_STEP_MS, this.stepMs - 12); this.refreshHud(); return; }
-      if (key.toLowerCase() === 'z') { this.stepMs = Math.min(MAX_STEP_MS, this.stepMs + 12); this.refreshHud(); return; }
-      if (key.toLowerCase() === 'r') this.restart();
+      if (key.toLowerCase() === 'a') { this.baseStepMs = Math.max(MIN_STEP_MS, this.baseStepMs - 12); this.refreshHud(); return; }
+      if (key.toLowerCase() === 'z') { this.baseStepMs = Math.min(MAX_STEP_MS, this.baseStepMs + 12); this.refreshHud(); return; }
+      if (key.toLowerCase() === 'r') { this.restart(); return; }
+      if (key.toLowerCase() === 'x' && this.state === 'running') this.fireWeapon();
     });
   }
 
-  private queueDirection(next: Direction): void {
-    if (next.x === -this.direction.x && next.y === -this.direction.y) return;
+  private applyDirectionNow(next: Direction): void {
+    const current = this.pendingInstantTurn ? this.queuedDirection : this.direction;
+    if (next.x === -current.x && next.y === -current.y) return;
     this.queuedDirection = next;
+    if (!this.pendingInstantTurn && (next.x !== this.direction.x || next.y !== this.direction.y)) {
+      this.pendingInstantTurn = true;
+      this.accumulator = this.currentStepMs();
+    }
   }
 
   private readonly frame = (time: number): void => {
@@ -119,13 +141,20 @@ export class Game {
     this.lastFrameTime = time;
     if (delta > 120) delta = 120;
 
+    this.effectClock += delta;
+    this.tickEffects();
+    this.tickProjectiles(delta);
+
     if (this.state === 'running') {
       this.accumulator += delta;
-      while (this.accumulator >= this.stepMs) {
-        this.accumulator -= this.stepMs;
+      const stepMs = this.currentStepMs();
+      while (this.accumulator >= stepMs) {
+        this.accumulator -= stepMs;
         const result = this.step();
         if (result.usedPortal) this.audio.play('portal');
         if (result.ateFood) this.audio.play('eat');
+        if (result.atePower) this.audio.play('powerup');
+        if (result.bounced) this.audio.play('bounce');
         if (result.died) {
           this.audio.play('die');
           this.state = 'dead';
@@ -136,16 +165,20 @@ export class Game {
       }
     }
 
-    const alpha = this.state === 'running' ? this.accumulator / this.stepMs : 1;
+    const alpha = this.state === 'running' ? this.accumulator / this.currentStepMs() : 1;
     this.draw(alpha);
     requestAnimationFrame(this.frame);
   };
 
   private restart(): void {
     this.score = 0;
-    this.stepMs = BASE_STEP_MS;
+    this.baseStepMs = BASE_STEP_MS;
     this.state = 'running';
     this.accumulator = 0;
+    this.projectiles = [];
+    this.activeEffect = null;
+    this.weapon = null;
+    this.pendingInstantTurn = false;
     this.resetRound();
     this.refreshHud();
     this.hideOverlay();
@@ -158,59 +191,177 @@ export class Game {
     this.queuedDirection = { x: 1, y: 0 };
     this.portalA = { x: 4, y: 4 };
     this.portalB = { x: 15, y: 15 };
+    this.asteroids = [];
+    this.powerUp = null;
     this.spawnFood();
+    this.spawnAsteroid();
+    this.spawnAsteroid();
   }
 
   private step(): StepResult {
     this.previousSnake = this.snake.map((segment) => ({ ...segment }));
     this.direction = this.queuedDirection;
+    this.pendingInstantTurn = false;
+    let bounced = false;
     let newHead: Point = { x: this.snake[0].x + this.direction.x, y: this.snake[0].y + this.direction.y };
     let usedPortal = false;
-    if (samePoint(newHead, this.portalA)) { newHead = { ...this.portalB }; usedPortal = true; }
-    else if (samePoint(newHead, this.portalB)) { newHead = { ...this.portalA }; usedPortal = true; }
+    const wallMode = this.effectiveWallMode();
 
-    if (this.wallMode === 'wrap') {
-      newHead.x = (newHead.x + GRID_SIZE) % GRID_SIZE;
-      newHead.y = (newHead.y + GRID_SIZE) % GRID_SIZE;
-    } else if (newHead.x < 0 || newHead.x >= GRID_SIZE || newHead.y < 0 || newHead.y >= GRID_SIZE) {
-      this.updateBest();
-      return { ateFood: false, died: true, usedPortal };
+    if (samePoint(newHead, this.portalA)) {
+      newHead = { ...this.portalB };
+      usedPortal = true;
+      this.relocatePortals();
+    } else if (samePoint(newHead, this.portalB)) {
+      newHead = { ...this.portalA };
+      usedPortal = true;
+      this.relocatePortals();
+    }
+
+    if (newHead.x < 0 || newHead.x >= GRID_SIZE || newHead.y < 0 || newHead.y >= GRID_SIZE) {
+      if (wallMode === 'wrap') {
+        newHead.x = (newHead.x + GRID_SIZE) % GRID_SIZE;
+        newHead.y = (newHead.y + GRID_SIZE) % GRID_SIZE;
+      } else if (wallMode === 'bounce') {
+        this.direction = { x: -this.direction.x, y: -this.direction.y };
+        this.queuedDirection = this.direction;
+        newHead = { x: this.snake[0].x + this.direction.x, y: this.snake[0].y + this.direction.y };
+        bounced = true;
+      } else {
+        this.updateBest();
+        return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
+      }
+    }
+
+    const hitsAsteroid = this.asteroids.find((rock) => samePoint(rock, newHead));
+    if (hitsAsteroid) {
+      if (wallMode === 'bounce') {
+        this.direction = { x: -this.direction.x, y: -this.direction.y };
+        this.queuedDirection = this.direction;
+        newHead = { ...this.snake[0] };
+        bounced = true;
+      } else {
+        this.updateBest();
+        return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
+      }
     }
 
     const growing = samePoint(newHead, this.food);
+    const atePower = !!this.powerUp && samePoint(newHead, this.powerUp.position);
     const bodyToCheck = growing ? this.snake : this.snake.slice(0, -1);
     if (bodyToCheck.some((segment) => samePoint(segment, newHead))) {
       this.updateBest();
-      return { ateFood: false, died: true, usedPortal };
+      return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
     }
 
     this.snake.unshift(newHead);
     if (growing) {
       this.score += 10;
       this.spawnFood();
+      if (Math.random() < 0.45 && !this.powerUp) this.spawnPowerUp();
+      if (this.score % 30 === 0 && this.asteroids.length < 6) this.spawnAsteroid();
       this.updateBest();
     } else {
       this.snake.pop();
     }
 
+    if (atePower && this.powerUp) {
+      this.applyPowerUp(this.powerUp.type);
+      this.powerUp = null;
+    }
+
     this.refreshHud();
-    return { ateFood: growing, died: false, usedPortal };
+    return { ateFood: growing, died: false, usedPortal, atePower, bounced };
   }
 
-  private spawnFood(): void {
-    const blocked = new Set([...this.snake, this.portalA, this.portalB].map((point) => `${point.x},${point.y}`));
+  private currentStepMs(): number {
+    return this.activeEffect?.type === 'slowmo' ? Math.min(MAX_STEP_MS + 70, this.baseStepMs * 1.6) : this.baseStepMs;
+  }
+
+  private effectiveWallMode(): WallMode {
+    if (this.activeEffect?.type === 'wrap') return 'wrap';
+    if (this.activeEffect?.type === 'bounce') return 'bounce';
+    return this.wallMode;
+  }
+
+  private tickEffects(): void {
+    if (this.activeEffect && this.effectClock >= this.activeEffect.expiresAt) this.activeEffect = null;
+  }
+
+  private spawnFood(): void { this.food = this.randomFreeCell(); }
+  private spawnAsteroid(): void { this.asteroids.push(this.randomFreeCell()); }
+  private spawnPowerUp(): void { this.powerUp = { position: this.randomFreeCell(), type: POWERUP_TYPES[rand(POWERUP_TYPES.length)] }; }
+
+  private relocatePortals(): void {
+    this.portalA = this.randomFreeCell();
+    this.portalB = this.randomFreeCell();
+  }
+
+  private randomFreeCell(): Point {
+    const blocked = new Set<string>([
+      ...this.snake.map((p) => `${p.x},${p.y}`),
+      ...this.asteroids.map((p) => `${p.x},${p.y}`),
+      `${this.food.x},${this.food.y}`,
+      `${this.portalA.x},${this.portalA.y}`,
+      `${this.portalB.x},${this.portalB.y}`,
+      ...(this.powerUp ? [`${this.powerUp.position.x},${this.powerUp.position.y}`] : []),
+    ]);
     let spot: Point;
-    do {
-      spot = { x: Math.floor(Math.random() * GRID_SIZE), y: Math.floor(Math.random() * GRID_SIZE) };
-    } while (blocked.has(`${spot.x},${spot.y}`));
-    this.food = spot;
+    do { spot = { x: rand(GRID_SIZE), y: rand(GRID_SIZE) }; } while (blocked.has(`${spot.x},${spot.y}`));
+    return spot;
+  }
+
+  private applyPowerUp(type: PowerType): void {
+    if (type === 'wrap' || type === 'bounce' || type === 'slowmo') {
+      this.activeEffect = { type, expiresAt: this.effectClock + 8000 };
+      return;
+    }
+    const ammo = type === 'laser' ? 3 : type === 'pistol' ? 6 : type === 'shotgun' ? 3 : 14;
+    this.weapon = { type, ammo };
+  }
+
+  private fireWeapon(): void {
+    if (!this.weapon) return;
+    const head = this.snake[0];
+    const removed: Point[] = [];
+    const color = this.weapon.type === 'laser' ? '#ff4fd8' : this.weapon.type === 'shotgun' ? '#ffd84d' : this.weapon.type === 'auto' ? '#9b6bff' : '#4df7ff';
+    const lanes = this.weapon.type === 'shotgun'
+      ? [0, -1, 1]
+      : [0];
+
+    for (const lane of lanes) {
+      for (let i = 1; i < GRID_SIZE; i++) {
+        const target = { x: head.x + this.direction.x * i + (this.direction.y !== 0 ? lane : 0), y: head.y + this.direction.y * i + (this.direction.x !== 0 ? lane : 0) };
+        if (target.x < 0 || target.x >= GRID_SIZE || target.y < 0 || target.y >= GRID_SIZE) break;
+        const rockIndex = this.asteroids.findIndex((rock) => samePoint(rock, target));
+        if (rockIndex >= 0) {
+          removed.push(this.asteroids[rockIndex]);
+          this.asteroids.splice(rockIndex, 1);
+          if (this.weapon.type !== 'laser') break;
+        }
+      }
+    }
+
+    const maxDistance = this.weapon.type === 'pistol' ? 4 : this.weapon.type === 'auto' ? 6 : GRID_SIZE;
+    this.projectiles.push({ from: { ...head }, to: { x: head.x + this.direction.x * maxDistance, y: head.y + this.direction.y * maxDistance }, ttl: 120, color });
+    this.weapon.ammo -= 1;
+    if (this.weapon.ammo <= 0) this.weapon = null;
+    if (removed.length === 0 && this.weapon?.type === 'laser') this.projectiles[0].ttl = 180;
+    this.audio.play('shoot');
+    this.refreshHud();
+  }
+
+  private tickProjectiles(delta: number): void {
+    this.projectiles = this.projectiles.map((beam) => ({ ...beam, ttl: beam.ttl - delta })).filter((beam) => beam.ttl > 0);
   }
 
   private refreshHud(): void {
     this.scoreEl.textContent = String(this.score);
     this.bestEl.textContent = String(this.best);
-    this.speedEl.textContent = `${(BASE_STEP_MS / this.stepMs).toFixed(1)}x`;
-    this.wallsEl.textContent = this.wallMode === 'death' ? 'Deadly' : 'Portal wrap';
+    this.speedEl.textContent = `${(BASE_STEP_MS / this.currentStepMs()).toFixed(1)}x`;
+    const mode = this.effectiveWallMode();
+    this.wallsEl.textContent = mode === 'death' ? 'Deadly' : mode === 'wrap' ? 'Wrap' : 'Bounce';
+    const effectLabel = this.activeEffect ? this.activeEffect.type.toUpperCase() : this.weapon ? `${this.weapon.type.toUpperCase()} ${this.weapon.ammo}` : 'None';
+    this.powerEl.textContent = effectLabel;
   }
 
   private loadBest(): number {
@@ -241,7 +392,8 @@ export class Game {
     const cell = width / GRID_SIZE;
     ctx.clearRect(0, 0, width, height);
     const bg = ctx.createLinearGradient(0, 0, 0, height);
-    bg.addColorStop(0, '#0a1230'); bg.addColorStop(1, '#050914');
+    bg.addColorStop(0, this.activeEffect?.type === 'slowmo' ? '#1b123a' : '#0a1230');
+    bg.addColorStop(1, '#050914');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
 
     ctx.save(); ctx.strokeStyle = 'rgba(77, 247, 255, 0.08)'; ctx.lineWidth = 1;
@@ -252,11 +404,31 @@ export class Game {
     }
     ctx.restore();
 
+    for (const rock of this.asteroids) this.drawAsteroid(rock, cell);
     this.drawPortal(this.portalA, cell, '#ffd84d');
     this.drawPortal(this.portalB, cell, '#ffd84d');
     this.drawFood(cell);
+    if (this.powerUp) this.drawPowerUp(cell, this.powerUp);
     this.drawSnake(cell, alpha);
+    this.drawProjectiles(cell);
     if (this.state === 'paused') { ctx.fillStyle = 'rgba(4, 8, 20, 0.28)'; ctx.fillRect(0, 0, width, height); }
+  }
+
+  private drawAsteroid(point: Point, cell: number): void {
+    const ctx = this.ctx;
+    const x = point.x * cell + cell * 0.16; const y = point.y * cell + cell * 0.16; const size = cell * 0.68;
+    ctx.save(); ctx.fillStyle = '#ff9f40'; ctx.shadowBlur = 18; ctx.shadowColor = '#ff9f40';
+    this.roundRect(ctx, x, y, size, size, 8); ctx.fill(); ctx.restore();
+  }
+
+  private drawPowerUp(cell: number, powerUp: { position: Point; type: PowerType }): void {
+    const color = powerUp.type === 'wrap' ? '#4df7ff' : powerUp.type === 'bounce' ? '#ffd84d' : powerUp.type === 'slowmo' ? '#9b6bff' : '#ff4fd8';
+    const ctx = this.ctx;
+    const x = powerUp.position.x * cell + cell / 2; const y = powerUp.position.y * cell + cell / 2;
+    ctx.save(); ctx.shadowBlur = 24; ctx.shadowColor = color; ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, cell * 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b1120'; ctx.font = `${cell * 0.28}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(powerUp.type[0].toUpperCase(), x, y + 1); ctx.restore();
   }
 
   private drawPortal(point: Point, cell: number, color: string): void {
@@ -284,7 +456,7 @@ export class Game {
       const current = this.snake[i]; const previous = this.previousSnake[i] ?? current;
       const x = lerp(previous.x, current.x, alpha) * cell; const y = lerp(previous.y, current.y, alpha) * cell;
       const padding = i === 0 ? cell * 0.1 : cell * 0.14; const size = cell - padding * 2; const radius = i === 0 ? 14 : 10;
-      const color = i === 0 ? '#c8ff58' : palette[i % palette.length];
+      const color = i === 0 ? (this.weapon ? '#ff4fd8' : this.activeEffect?.type === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
       ctx.save(); ctx.shadowBlur = i === 0 ? 28 : 18; ctx.shadowColor = color; ctx.fillStyle = color;
       this.roundRect(ctx, x + padding, y + padding, size, size, radius); ctx.fill();
       if (i === 0) {
@@ -295,6 +467,17 @@ export class Game {
         ctx.arc(headCenterX + (dx + sideX * 0.45) * cell * 0.16, headCenterY + (dy + sideY * 0.45) * cell * 0.16, eyeR, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
+    }
+  }
+
+  private drawProjectiles(cell: number): void {
+    const ctx = this.ctx;
+    for (const beam of this.projectiles) {
+      ctx.save(); ctx.strokeStyle = beam.color; ctx.lineWidth = 5; ctx.shadowBlur = 18; ctx.shadowColor = beam.color;
+      ctx.beginPath();
+      ctx.moveTo((beam.from.x + 0.5) * cell, (beam.from.y + 0.5) * cell);
+      ctx.lineTo((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell);
+      ctx.stroke(); ctx.restore();
     }
   }
 
