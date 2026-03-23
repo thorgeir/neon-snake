@@ -9,6 +9,16 @@ const lerpAngle = (a: number, b: number, t: number): number => {
   return a + diff * t;
 };
 
+const POWER_ICON: Record<PowerType, string> = {
+  wrap: '↻',
+  slowmo: '⏱',
+  magnet: '🧲',
+  laser: 'L',
+  pistol: 'P',
+  shotgun: 'S',
+  auto: 'A',
+};
+
 export class GameRenderer {
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
@@ -18,7 +28,7 @@ export class GameRenderer {
     const cell = width / gridSize;
     ctx.clearRect(0, 0, width, height);
     const bg = ctx.createLinearGradient(0, 0, 0, height);
-    bg.addColorStop(0, state.activeEffect?.type === 'slowmo' ? '#1b123a' : '#0a1230');
+    bg.addColorStop(0, state.activeEffect?.type === 'slowmo' ? '#1b123a' : state.activeEffect?.type === 'magnet' ? '#10263a' : '#0a1230');
     bg.addColorStop(1, '#050914');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
@@ -40,10 +50,10 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    for (const rock of state.asteroids) this.drawMine(rock, cell);
+    for (const rock of state.asteroids) this.drawMine(rock, cell, state.timeMs);
     this.drawPortal(state.portalA, cell, '#ffd84d');
     this.drawPortal(state.portalB, cell, '#ffd84d');
-    this.drawFood(state.food, cell);
+    this.drawFood(state.food, cell, state.activeEffect?.type === 'magnet');
     if (state.powerUp) this.drawPowerUp(cell, state.powerUp.position, state.powerUp.type);
     this.drawParticles(cell, state.particles);
     this.drawScorePopups(cell, state.scorePopups);
@@ -55,21 +65,22 @@ export class GameRenderer {
     }
   }
 
-  private drawMine(point: Point, cell: number): void {
+  private drawMine(point: Point, cell: number, timeMs: number): void {
     const { ctx } = this;
+    const pulse = 0.9 + (Math.sin(timeMs / 180 + point.x + point.y) + 1) * 0.14;
     const cx = point.x * cell + cell / 2;
     const cy = point.y * cell + cell / 2;
-    const r = cell * 0.18;
+    const r = cell * 0.18 * pulse;
     ctx.save();
     ctx.strokeStyle = '#ff9f40';
     ctx.fillStyle = '#ff5f2e';
-    ctx.shadowBlur = 20;
+    ctx.shadowBlur = 24;
     ctx.shadowColor = '#ff6f3c';
     for (let i = 0; i < 8; i++) {
       const angle = (Math.PI * 2 * i) / 8;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(angle) * r * 0.7, cy + Math.sin(angle) * r * 0.7);
-      ctx.lineTo(cx + Math.cos(angle) * r * 1.85, cy + Math.sin(angle) * r * 1.85);
+      ctx.lineTo(cx + Math.cos(angle) * r * 1.95, cy + Math.sin(angle) * r * 1.95);
       ctx.lineWidth = 3;
       ctx.stroke();
     }
@@ -78,19 +89,19 @@ export class GameRenderer {
     ctx.fill();
     ctx.fillStyle = '#ffd84d';
     ctx.beginPath();
-    ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.35, 0, Math.PI * 2);
+    ctx.arc(cx - r * 0.18, cy - r * 0.18, r * 0.32, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
   private drawPowerUp(cell: number, position: Point, type: PowerType): void {
-    const color = type === 'wrap' ? '#4df7ff' : type === 'bounce' ? '#ffd84d' : type === 'slowmo' ? '#9b6bff' : '#ff4fd8';
+    const color = type === 'wrap' ? '#4df7ff' : type === 'slowmo' ? '#9b6bff' : type === 'magnet' ? '#7df0ff' : type === 'laser' ? '#ff4fd8' : type === 'pistol' ? '#4df7ff' : type === 'shotgun' ? '#ffd84d' : '#9b6bff';
     const { ctx } = this;
     const x = position.x * cell + cell / 2; const y = position.y * cell + cell / 2;
     ctx.save(); ctx.shadowBlur = 24; ctx.shadowColor = color; ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, y, cell * 0.22, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0b1120'; ctx.font = `${cell * 0.28}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(type[0].toUpperCase(), x, y + 1); ctx.restore();
+    ctx.beginPath(); ctx.arc(x, y, cell * 0.24, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b1120'; ctx.font = `${cell * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(POWER_ICON[type], x, y + 1); ctx.restore();
   }
 
   private drawPortal(point: Point, cell: number, color: string): void {
@@ -102,10 +113,10 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawFood(food: Point, cell: number): void {
+  private drawFood(food: Point, cell: number, magnetized: boolean): void {
     const { ctx } = this;
     const cx = food.x * cell + cell / 2; const cy = food.y * cell + cell / 2; const r = cell * 0.2;
-    ctx.save(); ctx.fillStyle = '#ff4fd8'; ctx.shadowBlur = 28; ctx.shadowColor = '#ff4fd8';
+    ctx.save(); ctx.fillStyle = magnetized ? '#7df0ff' : '#ff4fd8'; ctx.shadowBlur = magnetized ? 36 : 28; ctx.shadowColor = magnetized ? '#7df0ff' : '#ff4fd8';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.28, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
@@ -166,7 +177,7 @@ export class GameRenderer {
       const current = snake[i]; const previous = previousSnake[i] ?? current;
       const x = lerp(previous.x, current.x, alpha) * cell; const y = lerp(previous.y, current.y, alpha) * cell;
       const padding = i === 0 ? cell * 0.1 : cell * 0.14; const size = cell - padding * 2; const radius = i === 0 ? 14 : 10;
-      const color = i === 0 ? (weapon ? '#ff4fd8' : state.activeEffect?.type === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
+      const color = i === 0 ? (weapon ? '#ff4fd8' : '#c8ff58') : palette[i % palette.length];
 
       if (i === 0) {
         const squashX = 1 + headPunch * 0.35;
@@ -194,11 +205,24 @@ export class GameRenderer {
   private drawProjectiles(cell: number, projectiles: RenderState['projectiles']): void {
     const { ctx } = this;
     for (const beam of projectiles) {
-      ctx.save(); ctx.strokeStyle = beam.color; ctx.lineWidth = 5; ctx.shadowBlur = 18; ctx.shadowColor = beam.color;
-      ctx.beginPath();
-      ctx.moveTo((beam.from.x + 0.5) * cell, (beam.from.y + 0.5) * cell);
-      ctx.lineTo((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell);
-      ctx.stroke(); ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = beam.color;
+      ctx.fillStyle = beam.color;
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = beam.color;
+      if (beam.kind === 'beam') {
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo((beam.from.x + 0.5) * cell, (beam.from.y + 0.5) * cell);
+        ctx.lineTo((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell);
+        ctx.stroke();
+      } else {
+        const radius = beam.kind === 'pellet' ? 4 : 6;
+        ctx.beginPath();
+        ctx.arc((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   }
 

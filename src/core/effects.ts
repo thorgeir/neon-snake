@@ -7,14 +7,13 @@ export function currentStepMs(baseStepMs: number, activeEffect: TimedEffect): nu
 
 export function effectiveWallMode(wallMode: WallMode, activeEffect: TimedEffect): WallMode {
   if (activeEffect?.type === 'wrap') return 'wrap';
-  if (activeEffect?.type === 'bounce') return 'bounce';
   return wallMode;
 }
 
 export function applyPowerUp(type: PowerType, effectClock: number): { activeEffect: TimedEffect; weapon: WeaponState } {
-  if (type === 'wrap' || type === 'bounce' || type === 'slowmo') {
+  if (type === 'wrap' || type === 'slowmo' || type === 'magnet') {
     return { activeEffect: { type, expiresAt: effectClock + 8000 }, weapon: null };
   }
-  const ammo = type === 'laser' ? 3 : type === 'pistol' ? 6 : type === 'shotgun' ? 3 : 14;
+  const ammo = type === 'laser' ? 3 : type === 'pistol' ? 6 : type === 'shotgun' ? 4 : 14;
   return { activeEffect: null, weapon: { type, ammo } };
 }

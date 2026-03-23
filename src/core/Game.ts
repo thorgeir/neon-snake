@@ -136,7 +136,6 @@ export class Game {
         if (result.usedPortal) this.audio.play('portal');
         if (result.ateFood) this.audio.play('eat');
         if (result.atePower) this.audio.play('powerup');
-        if (result.bounced) this.audio.play('bounce');
         if (result.died) {
           this.audio.play('die');
           this.state = 'dead';
@@ -207,11 +206,6 @@ export class Game {
       if (wallMode === 'wrap') {
         newHead.x = (newHead.x + GRID_SIZE) % GRID_SIZE;
         newHead.y = (newHead.y + GRID_SIZE) % GRID_SIZE;
-      } else if (wallMode === 'bounce') {
-        this.direction = { x: -this.direction.x, y: -this.direction.y };
-        this.queuedDirection = this.direction;
-        newHead = { x: this.snake[0].x + this.direction.x, y: this.snake[0].y + this.direction.y };
-        bounced = true;
       } else {
         this.updateBest();
         return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
@@ -220,18 +214,15 @@ export class Game {
 
     const hitsAsteroid = this.asteroids.find((rock) => samePoint(rock, newHead));
     if (hitsAsteroid) {
-      if (wallMode === 'bounce') {
-        this.direction = { x: -this.direction.x, y: -this.direction.y };
-        this.queuedDirection = this.direction;
-        newHead = { ...this.snake[0] };
-        bounced = true;
+      if (false) {
       } else {
         this.updateBest();
         return { ateFood: false, died: true, usedPortal, atePower: false, bounced };
       }
     }
 
-    const growing = samePoint(newHead, this.food);
+    const magnetized = this.activeEffect?.type === 'magnet' && Math.abs(newHead.x - this.food.x) <= 1 && Math.abs(newHead.y - this.food.y) <= 1;
+    const growing = samePoint(newHead, this.food) || magnetized;
     const atePower = !!this.powerUp && samePoint(newHead, this.powerUp.position);
     const bodyToCheck = growing ? this.snake : this.snake.slice(0, -1);
     if (bodyToCheck.some((segment) => samePoint(segment, newHead))) {
@@ -243,7 +234,9 @@ export class Game {
     if (growing) {
       this.score += 10;
       this.spawnScorePopup(newHead, 10, '#ffffff');
-      this.spawnEatParticles(newHead);
+      const scorePoint = { ...this.food };
+      this.spawnScorePopup(scorePoint, 10, '#ffffff');
+      this.spawnEatParticles(scorePoint);
       this.spawnFood();
       if (Math.random() < 0.45 && !this.powerUp) this.spawnPowerUp();
       if (this.score % 20 === 0 && this.asteroids.length < 10) { this.spawnAsteroid(); if (Math.random() < 0.6 && this.asteroids.length < 10) this.spawnAsteroid(); }
@@ -371,7 +364,7 @@ export class Game {
     if (!result) return;
     this.weapon = result.weapon;
     this.asteroids = result.asteroids;
-    this.projectiles.push(result.projectile);
+    this.projectiles.push(...result.projectiles);
     if (result.hits.length > 0) {
       const points = result.hits.length * 5;
       this.score += points;
