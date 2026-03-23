@@ -33,6 +33,8 @@ export class Game {
   private asteroids: Point[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
+  private eatFlash = 0;
+  private headPunch = 0;
   private effectClock = 0;
   private inputQueue: Direction[] = [];
   private snake: Point[] = [];
@@ -121,6 +123,7 @@ export class Game {
     this.tickEffects();
     this.tickProjectiles(delta);
     this.tickParticles(delta);
+    this.tickJuice(delta);
 
     if (this.state === 'running') {
       this.accumulator += delta;
@@ -154,6 +157,8 @@ export class Game {
     this.accumulator = 0;
     this.projectiles = [];
     this.particles = [];
+    this.eatFlash = 0;
+    this.headPunch = 0;
     this.activeEffect = null;
     this.weapon = null;
     this.inputQueue = [];
@@ -281,20 +286,32 @@ export class Game {
       .filter((p) => p.ttl > 0);
   }
 
+  private tickJuice(delta: number): void {
+    this.eatFlash = Math.max(0, this.eatFlash - delta / 180);
+    this.headPunch = Math.max(0, this.headPunch - delta / 140);
+  }
+
   private spawnEatParticles(at: Point): void {
-    const colors = ['#ff4fd8', '#ffffff', '#ffd84d'];
-    for (let i = 0; i < 10; i++) {
-      const angle = (Math.PI * 2 * i) / 10 + Math.random() * 0.5;
-      const speed = 2 + Math.random() * 2.5;
+    const colors = ['#ff4fd8', '#ffffff', '#ffd84d', '#4df7ff'];
+    this.eatFlash = 1;
+    this.headPunch = 1;
+    this.particles.push(
+      { x: at.x + 0.5, y: at.y + 0.5, vx: 0, vy: 0, ttl: 380, maxTtl: 380, color: '#ffffff', size: 34, kind: 'ring' },
+      { x: at.x + 0.5, y: at.y + 0.5, vx: 0, vy: 0, ttl: 520, maxTtl: 520, color: '#ff4fd8', size: 52, kind: 'ring' },
+    );
+    for (let i = 0; i < 26; i++) {
+      const angle = (Math.PI * 2 * i) / 26 + Math.random() * 0.35;
+      const speed = 3.5 + Math.random() * 5.5;
       this.particles.push({
         x: at.x + 0.5,
         y: at.y + 0.5,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        ttl: 320 + Math.random() * 180,
-        maxTtl: 500,
+        ttl: 520 + Math.random() * 260,
+        maxTtl: 780,
         color: colors[i % colors.length],
-        size: 0.12 + Math.random() * 0.1,
+        size: 7 + Math.random() * 8,
+        kind: 'spark',
       });
     }
   }
@@ -368,6 +385,8 @@ export class Game {
       alpha,
       state: this.state,
       timeMs: this.effectClock,
+      eatFlash: this.eatFlash,
+      headPunch: this.headPunch,
       snake: this.snake,
       previousSnake: this.previousSnake,
       direction: this.direction,

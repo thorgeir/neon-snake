@@ -5,7 +5,8 @@ export type GameState = 'ready' | 'running' | 'paused' | 'dead';
 export type PowerType = 'wrap' | 'bounce' | 'slowmo' | 'laser' | 'pistol' | 'shotgun' | 'auto';
 export type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean; atePower: boolean; bounced: boolean };
 export type Projectile = { from: Point; to: Point; ttl: number; color: string };
-export type Particle = { x: number; y: number; vx: number; vy: number; ttl: number; maxTtl: number; color: string; size: number };
+export type ParticleKind = 'spark' | 'ring';
+export type Particle = { x: number; y: number; vx: number; vy: number; ttl: number; maxTtl: number; color: string; size: number; kind: ParticleKind };
 export type PowerUp = { position: Point; type: PowerType } | null;
 export type WeaponType = Extract<PowerType, 'laser' | 'pistol' | 'shotgun' | 'auto'>;
 export type WeaponState = { type: WeaponType; ammo: number } | null;
@@ -19,6 +20,8 @@ export type RenderState = {
   alpha: number;
   state: GameState;
   timeMs: number;
+  eatFlash: number;
+  headPunch: number;
   snake: Point[];
   previousSnake: Point[];
   direction: Direction;

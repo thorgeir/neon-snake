@@ -23,6 +23,13 @@ export class GameRenderer {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
+    if (state.eatFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 255, 255, ${state.eatFlash * 0.18})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.strokeStyle = 'rgba(77, 247, 255, 0.08)';
     ctx.lineWidth = 1;
@@ -85,22 +92,30 @@ export class GameRenderer {
   private drawParticles(cell: number, particles: Particle[]): void {
     const { ctx } = this;
     for (const p of particles) {
-      const life = p.ttl / p.maxTtl;
+      const life = Math.max(0, p.ttl / p.maxTtl);
       ctx.save();
-      ctx.globalAlpha = Math.max(0, life);
+      ctx.globalAlpha = life;
+      ctx.strokeStyle = p.color;
       ctx.fillStyle = p.color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 18;
       ctx.shadowColor = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x * cell, p.y * cell, p.size * life, 0, Math.PI * 2);
-      ctx.fill();
+      if (p.kind === 'ring') {
+        ctx.lineWidth = Math.max(2, p.size * 0.18 * life);
+        ctx.beginPath();
+        ctx.arc(p.x * cell, p.y * cell, p.size * (1.5 - life), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x * cell, p.y * cell, Math.max(1.5, p.size * life), 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
 
   private drawSnake(cell: number, alpha: number, state: RenderState): void {
     const { ctx } = this;
-    const { snake, previousSnake, direction, previousDirection, weapon, timeMs } = state;
+    const { snake, previousSnake, direction, previousDirection, weapon, timeMs, headPunch } = state;
     const palette = ['#4df7ff', '#70f2ff', '#94efff', '#b8f9ff'];
     const headAngle = lerpAngle(angleForDirection(previousDirection), angleForDirection(direction), alpha);
     const wiggle = Math.sin(timeMs / 120) * 0.08;
@@ -112,10 +127,13 @@ export class GameRenderer {
       const color = i === 0 ? (weapon ? '#ff4fd8' : state.activeEffect?.type === 'bounce' ? '#ffd84d' : '#c8ff58') : palette[i % palette.length];
 
       if (i === 0) {
+        const squashX = 1 + headPunch * 0.35;
+        const squashY = 1 - headPunch * 0.18;
         ctx.save();
         ctx.translate(x + cell / 2, y + cell / 2);
         ctx.rotate(headAngle + wiggle);
-        ctx.shadowBlur = 28; ctx.shadowColor = color; ctx.fillStyle = color;
+        ctx.scale(squashX, squashY);
+        ctx.shadowBlur = 34; ctx.shadowColor = color; ctx.fillStyle = color;
         this.roundRect(-size / 2, -size / 2, size, size, radius); ctx.fill();
         const eyeR = cell * 0.055;
         ctx.fillStyle = '#09111e'; ctx.beginPath();
