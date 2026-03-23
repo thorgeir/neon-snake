@@ -6,12 +6,14 @@ export type FireResult = {
   weapon: WeaponState;
   asteroids: Point[];
   projectile: Projectile;
+  hits: Point[];
 };
 
 export function fireWeapon(weapon: WeaponState, head: Point, direction: Direction, asteroids: Point[]): FireResult | null {
   if (!weapon) return null;
 
   const nextAsteroids = [...asteroids];
+  const hits: Point[] = [];
   const color = weapon.type === 'laser' ? '#ff4fd8' : weapon.type === 'shotgun' ? '#ffd84d' : weapon.type === 'auto' ? '#9b6bff' : '#4df7ff';
   const lanes = weapon.type === 'shotgun' ? [0, -1, 1] : [0];
   let removedCount = 0;
@@ -25,6 +27,7 @@ export function fireWeapon(weapon: WeaponState, head: Point, direction: Directio
       if (target.x < 0 || target.x >= GRID_SIZE || target.y < 0 || target.y >= GRID_SIZE) break;
       const rockIndex = nextAsteroids.findIndex((rock) => samePoint(rock, target));
       if (rockIndex >= 0) {
+        hits.push(nextAsteroids[rockIndex]);
         nextAsteroids.splice(rockIndex, 1);
         removedCount += 1;
         if (weapon.type !== 'laser') break;
@@ -44,6 +47,7 @@ export function fireWeapon(weapon: WeaponState, head: Point, direction: Directio
   return {
     asteroids: nextAsteroids,
     projectile,
+    hits,
     weapon: nextAmmo > 0 ? { ...weapon, ammo: nextAmmo } : null,
   };
 }

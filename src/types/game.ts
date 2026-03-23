@@ -7,6 +7,7 @@ export type StepResult = { ateFood: boolean; died: boolean; usedPortal: boolean;
 export type Projectile = { from: Point; to: Point; ttl: number; color: string };
 export type ParticleKind = 'spark' | 'ring';
 export type Particle = { x: number; y: number; vx: number; vy: number; ttl: number; maxTtl: number; color: string; size: number; kind: ParticleKind };
+export type ScorePopup = { x: number; y: number; value: number; color: string; ttl: number; maxTtl: number; scale: number };
 export type PowerUp = { position: Point; type: PowerType } | null;
 export type WeaponType = Extract<PowerType, 'laser' | 'pistol' | 'shotgun' | 'auto'>;
 export type WeaponState = { type: WeaponType; ammo: number } | null;
@@ -33,6 +34,7 @@ export type RenderState = {
   powerUp: PowerUp;
   projectiles: Projectile[];
   particles: Particle[];
+  scorePopups: ScorePopup[];
   weapon: WeaponState;
   activeEffect: TimedEffect;
 };

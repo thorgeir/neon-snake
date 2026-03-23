@@ -1,4 +1,4 @@
-import type { Direction, Particle, Point, PowerType, RenderState } from '../types/game';
+import type { Direction, Particle, Point, PowerType, RenderState, ScorePopup } from '../types/game';
 import { lerp } from '../utils/math';
 
 const angleForDirection = (direction: Direction): number => Math.atan2(direction.y, direction.x);
@@ -46,6 +46,7 @@ export class GameRenderer {
     this.drawFood(state.food, cell);
     if (state.powerUp) this.drawPowerUp(cell, state.powerUp.position, state.powerUp.type);
     this.drawParticles(cell, state.particles);
+    this.drawScorePopups(cell, state.scorePopups);
     this.drawSnake(cell, alpha, state);
     this.drawProjectiles(cell, state.projectiles);
     if (state.state === 'paused') {
@@ -109,6 +110,26 @@ export class GameRenderer {
         ctx.arc(p.x * cell, p.y * cell, Math.max(1.5, p.size * life), 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+  }
+
+  private drawScorePopups(cell: number, popups: ScorePopup[]): void {
+    const { ctx } = this;
+    for (const popup of popups) {
+      const life = Math.max(0, popup.ttl / popup.maxTtl);
+      ctx.save();
+      ctx.globalAlpha = life;
+      ctx.translate(popup.x * cell, popup.y * cell);
+      const scale = popup.scale + (1 - life) * 0.35;
+      ctx.scale(scale, scale);
+      ctx.fillStyle = popup.color;
+      ctx.shadowBlur = 24;
+      ctx.shadowColor = popup.color;
+      ctx.font = `900 ${Math.max(18, cell * 0.42)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+${popup.value}`, 0, 0);
       ctx.restore();
     }
   }

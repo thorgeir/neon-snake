@@ -1,6 +1,6 @@
 import { AudioManager } from '../audio/AudioManager';
 import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
-import type { Direction, GameState, Particle, Point, PowerUp, Projectile, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
+import type { Direction, GameState, Particle, Point, PowerUp, Projectile, ScorePopup, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
 import { samePoint } from '../utils/math';
 import { applyPowerUp, currentStepMs, effectiveWallMode } from './effects';
 import { GameRenderer } from './renderer';
@@ -33,6 +33,7 @@ export class Game {
   private asteroids: Point[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
+  private scorePopups: ScorePopup[] = [];
   private eatFlash = 0;
   private headPunch = 0;
   private effectClock = 0;
@@ -123,6 +124,7 @@ export class Game {
     this.tickEffects();
     this.tickProjectiles(delta);
     this.tickParticles(delta);
+    this.tickScorePopups(delta);
     this.tickJuice(delta);
 
     if (this.state === 'running') {
@@ -157,6 +159,7 @@ export class Game {
     this.accumulator = 0;
     this.projectiles = [];
     this.particles = [];
+    this.scorePopups = [];
     this.eatFlash = 0;
     this.headPunch = 0;
     this.activeEffect = null;
@@ -286,9 +289,40 @@ export class Game {
       .filter((p) => p.ttl > 0);
   }
 
+  private tickScorePopups(delta: number): void {
+    const dt = delta / 1000;
+    this.scorePopups = this.scorePopups
+      .map((p) => ({ ...p, y: p.y - dt * 1.25, ttl: p.ttl - delta }))
+      .filter((p) => p.ttl > 0);
+  }
+
   private tickJuice(delta: number): void {
     this.eatFlash = Math.max(0, this.eatFlash - delta / 180);
     this.headPunch = Math.max(0, this.headPunch - delta / 140);
+  }
+
+  private spawnScorePopup(at: Point, value: number, color: string): void {
+    this.scorePopups.push({ x: at.x + 0.5, y: at.y + 0.35, value, color, ttl: 700, maxTtl: 700, scale: 1 });
+  }
+
+  private spawnExplosion(at: Point, color: string, count: number, speedBase: number): void {
+    this.spawnScorePopup(at, 10, '#ffffff');
+    this.particles.push({ x: at.x + 0.5, y: at.y + 0.5, vx: 0, vy: 0, ttl: 340, maxTtl: 340, color, size: 28, kind: 'ring' });
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.45;
+      const speed = speedBase * (0.55 + Math.random());
+      this.particles.push({
+        x: at.x + 0.5,
+        y: at.y + 0.5,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ttl: 420 + Math.random() * 220,
+        maxTtl: 640,
+        color,
+        size: 5 + Math.random() * 6,
+        kind: 'spark',
+      });
+    }
   }
 
   private spawnEatParticles(at: Point): void {
@@ -338,6 +372,15 @@ export class Game {
     this.weapon = result.weapon;
     this.asteroids = result.asteroids;
     this.projectiles.push(result.projectile);
+    if (result.hits.length > 0) {
+      const points = result.hits.length * 5;
+      this.score += points;
+      for (const hit of result.hits) {
+        this.spawnExplosion(hit, '#ff9f40', 18, 8.5);
+        this.spawnScorePopup(hit, 5, '#ff9f40');
+      }
+      this.updateBest();
+    }
     this.audio.play('shoot');
     this.refreshHud();
   }
@@ -398,6 +441,7 @@ export class Game {
       powerUp: this.powerUp,
       projectiles: this.projectiles,
       particles: this.particles,
+      scorePopups: this.scorePopups,
       weapon: this.weapon,
       activeEffect: this.activeEffect,
     });
