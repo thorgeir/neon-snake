@@ -36,6 +36,7 @@ export class Game {
   private scorePopups: ScorePopup[] = [];
   private eatFlash = 0;
   private headPunch = 0;
+  private deathFlash = 0;
   private effectClock = 0;
   private inputQueue: Direction[] = [];
   private snake: Point[] = [];
@@ -138,6 +139,7 @@ export class Game {
         if (result.atePower) this.audio.play('powerup');
         if (result.died) {
           this.audio.play('die');
+          this.spawnDeathScene();
           this.state = 'dead';
           this.showOverlay('Game over', 'Arrow key to restart. R also works if you enjoy redundancy.');
           this.accumulator = 0;
@@ -161,6 +163,7 @@ export class Game {
     this.scorePopups = [];
     this.eatFlash = 0;
     this.headPunch = 0;
+    this.deathFlash = 0;
     this.activeEffect = null;
     this.weapon = null;
     this.inputQueue = [];
@@ -293,6 +296,15 @@ export class Game {
   private tickJuice(delta: number): void {
     this.eatFlash = Math.max(0, this.eatFlash - delta / 180);
     this.headPunch = Math.max(0, this.headPunch - delta / 140);
+    this.deathFlash = Math.max(0, this.deathFlash - delta / 260);
+  }
+
+  private spawnDeathScene(): void {
+    this.deathFlash = 1;
+    for (const seg of this.snake) {
+      this.spawnExplosion(seg, '#ff4fd8', 10, 6.5);
+    }
+    this.scorePopups.push({ x: this.snake[0].x + 0.5, y: this.snake[0].y + 0.2, value: this.score, color: '#ff4fd8', ttl: 1100, maxTtl: 1100, scale: 1.4 });
   }
 
   private spawnScorePopup(at: Point, value: number, color: string): void {
@@ -421,7 +433,7 @@ export class Game {
       alpha,
       state: this.state,
       timeMs: this.effectClock,
-      eatFlash: this.eatFlash,
+      eatFlash: Math.max(this.eatFlash, this.deathFlash),
       headPunch: this.headPunch,
       snake: this.snake,
       previousSnake: this.previousSnake,

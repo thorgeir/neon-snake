@@ -210,16 +210,30 @@ export class GameRenderer {
       ctx.fillStyle = beam.color;
       ctx.shadowBlur = 18;
       ctx.shadowColor = beam.color;
+      const t = 1 - beam.ttl / beam.maxTtl;
+      const sx = (beam.from.x + 0.5) * cell;
+      const sy = (beam.from.y + 0.5) * cell;
+      const ex = (beam.to.x + 0.5) * cell;
+      const ey = (beam.to.y + 0.5) * cell;
+      const px = sx + (ex - sx) * t;
+      const py = sy + (ey - sy) * t;
       if (beam.kind === 'beam') {
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo((beam.from.x + 0.5) * cell, (beam.from.y + 0.5) * cell);
-        ctx.lineTo((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
         ctx.stroke();
-      } else {
-        const radius = beam.kind === 'pellet' ? 4 : 6;
+      } else if (beam.kind === 'bullet') {
         ctx.beginPath();
-        ctx.arc((beam.to.x + 0.5) * cell, (beam.to.y + 0.5) * cell, radius, 0, Math.PI * 2);
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(px - (ex - sx) * 0.04, py - (ey - sy) * 0.04, 3, 0, Math.PI * 2);
+        ctx.globalAlpha *= 0.55;
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
