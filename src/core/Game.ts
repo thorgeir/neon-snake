@@ -108,7 +108,8 @@ export class Game {
     });
 
     window.addEventListener('keydown', (event) => {
-      const { key } = event;
+      const keyMap: Record<string, string> = { a: 'ArrowLeft', s: 'ArrowDown', d: 'ArrowRight', f: 'ArrowUp', A: 'ArrowLeft', S: 'ArrowDown', D: 'ArrowRight', F: 'ArrowUp' };
+      const key = keyMap[event.key] ?? event.key;
       if (key in DIRS) {
         event.preventDefault();
         this.audio.resume();
