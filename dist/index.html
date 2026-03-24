@@ -5,66 +5,85 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Neon Snake</title>
     <style>
-      :root { color-scheme: dark; --bg:#070814; --panel:rgba(8,12,28,.78); --cyan:#4df7ff; --pink:#ff4fd8; --lime:#c8ff58; --gold:#ffd84d; --text:#e8f8ff; --muted:#90a5be; --violet:#9b6bff; --orange:#ff9f40; }
-      * { box-sizing: border-box; }
+      :root { color-scheme: dark; --bg:#070814; --panel:rgba(8,12,28,.78); --cyan:#4df7ff; --pink:#ff4fd8; --gold:#ffd84d; --text:#e8f8ff; --muted:#90a5be; }
+      * { box-sizing:border-box; }
       body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(circle at top, rgba(77,247,255,.18), transparent 30%),radial-gradient(circle at bottom, rgba(255,79,216,.16), transparent 35%),linear-gradient(180deg,#0a1024,#05060d 72%); color:var(--text); font-family:Inter,ui-rounded,system-ui,sans-serif; overflow:hidden; }
-      .shell { width:min(98vw,1100px); height:min(100vh,100dvh); padding:12px; border:1px solid rgba(255,255,255,.08); border-radius:22px; background:var(--panel); box-shadow:0 0 0 1px rgba(255,255,255,.03) inset,0 24px 80px rgba(0,0,0,.40),0 0 40px rgba(77,247,255,.10); backdrop-filter:blur(18px); display:grid; grid-template-rows:auto 1fr; gap:10px; overflow:hidden; }
-      .topbar { display:flex; justify-content:space-between; gap:10px; flex-wrap:nowrap; min-height:0; }
-      .brand h1 { margin:0; font-size:clamp(1.2rem,2.4vw,2.2rem); line-height:1; letter-spacing:.06em; text-transform:uppercase; color:var(--cyan); text-shadow:0 0 12px rgba(77,247,255,.9),0 0 28px rgba(77,247,255,.35); }
-      .brand p { margin:4px 0 0; color:var(--muted); font-size:.8rem; }
-      .hud { display:grid; grid-template-columns:repeat(6,minmax(78px,1fr)); gap:8px; flex:1; align-content:start; }
-      .card { padding:8px 10px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); min-height:0; }
-      .label { display:block; font-size:.62rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+      .shell { width:min(100vw,980px); height:min(100vh,100dvh); display:grid; grid-template-rows:auto 1fr; gap:10px; padding:10px; }
+      .topbar { display:grid; grid-template-columns:1fr auto auto auto; gap:8px; align-items:center; }
+      .brand { min-width:0; }
+      .brand h1 { margin:0; font-size:clamp(1.1rem,3vw,1.8rem); line-height:1; letter-spacing:.06em; text-transform:uppercase; color:var(--cyan); text-shadow:0 0 12px rgba(77,247,255,.9),0 0 28px rgba(77,247,255,.35); }
+      .brand p { margin:3px 0 0; color:var(--muted); font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .hud { display:contents; }
+      .card { padding:8px 10px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); min-width:80px; text-align:center; }
+      .label { display:block; font-size:.58rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
       .value { display:block; margin-top:2px; font-size:1rem; font-weight:700; min-height:1.2em; }
-      .play-area { display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:10px; align-items:stretch; min-height:0; overflow:hidden; }
-      .board-wrap { position:relative; padding:10px; border-radius:18px; background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02)); border:1px solid rgba(255,255,255,.08); min-height:0; display:grid; }
-      canvas { display:block; width:100%; height:100%; max-height:100%; aspect-ratio:1; border-radius:16px; background:linear-gradient(180deg,rgba(11,18,42,.98),rgba(5,8,18,.98)); box-shadow:inset 0 0 40px rgba(77,247,255,.04),0 0 30px rgba(77,247,255,.08); touch-action:none; }
-      .overlay { position:absolute; inset:14px; display:grid; place-items:center; pointer-events:none; }
+      .actions { display:flex; gap:8px; }
+      .btn { padding:8px 10px; border-radius:12px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05); color:var(--text); font-weight:700; cursor:pointer; }
+      .stage { min-height:0; display:grid; place-items:center; }
+      .board-wrap { position:relative; width:min(100%, calc(100dvh - 90px)); aspect-ratio:1; padding:10px; border-radius:18px; background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02)); border:1px solid rgba(255,255,255,.08); }
+      canvas { display:block; width:100%; height:100%; border-radius:16px; background:linear-gradient(180deg,rgba(11,18,42,.98),rgba(5,8,18,.98)); box-shadow:inset 0 0 40px rgba(77,247,255,.04),0 0 30px rgba(77,247,255,.08); touch-action:none; }
+      .overlay { position:absolute; inset:10px; display:grid; place-items:center; pointer-events:none; }
       .overlay[hidden] { display:none !important; }
       .overlay-card { text-align:center; padding:18px 22px; border-radius:20px; background:rgba(3,6,18,.76); border:1px solid rgba(255,255,255,.08); box-shadow:0 0 30px rgba(255,79,216,.15); }
       .overlay-card h2 { margin:0 0 8px; color:var(--pink); text-shadow:0 0 12px rgba(255,79,216,.7); }
       .overlay-card p { margin:0; color:var(--muted); }
-      .sidebar { display:grid; gap:8px; min-height:0; overflow:hidden; align-content:start; }
-      .sidebar h3 { margin:0 0 6px; font-size:.82rem; text-transform:uppercase; letter-spacing:.08em; color:var(--gold); }
-      .sidebar ul { list-style:none; padding:0; margin:0; display:grid; gap:4px; color:var(--text); font-size:.82rem; }
-      .sidebar li strong { color:var(--cyan); }
-      .sidebar .tiny { color:var(--muted); font-size:.78rem; line-height:1.3; }
-      @media (max-width:860px) { .shell { width:100vw; height:100dvh; border-radius:0; padding:8px; } .topbar { display:grid; grid-template-columns:1fr; gap:8px; } .hud { grid-template-columns:repeat(3,minmax(0,1fr)); } .play-area { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) auto; } .sidebar { grid-template-columns:repeat(3,minmax(0,1fr)); overflow:hidden; } .brand p { display:none; } }
-      @media (max-width:560px) { .hud { grid-template-columns:repeat(3,minmax(0,1fr)); } .sidebar { grid-template-columns:1fr; } .card { padding:7px 8px; } .value { font-size:.92rem; } }
+      .drawer { position:fixed; inset:0; background:rgba(2,4,12,.72); display:grid; place-items:end; padding:12px; }
+      .drawer[hidden] { display:none !important; }
+      .drawer-panel { width:min(100%,420px); max-height:min(75vh,75dvh); overflow:auto; padding:14px; border-radius:18px; background:rgba(8,12,28,.96); border:1px solid rgba(255,255,255,.08); box-shadow:0 20px 60px rgba(0,0,0,.45); }
+      .drawer-panel h3 { margin:0 0 10px; color:var(--gold); font-size:.95rem; text-transform:uppercase; letter-spacing:.08em; }
+      .tiny { color:var(--muted); font-size:.84rem; line-height:1.35; }
+      .list { margin:10px 0 0; padding-left:18px; display:grid; gap:8px; color:var(--text); font-size:.92rem; }
+      @media (max-width:640px) {
+        .shell { padding:8px; }
+        .topbar { grid-template-columns:1fr 1fr; }
+        .actions { grid-column:1 / -1; justify-content:stretch; }
+        .actions .btn { flex:1; }
+        .board-wrap { width:min(100%, calc(100dvh - 150px)); }
+      }
     </style>
-    <script type="module" crossorigin src="/assets/index-D4C1OLD4.js"></script>
+    <script type="module" crossorigin src="/assets/index-DFjIh3-N.js"></script>
   </head>
   <body>
     <main class="shell">
       <section class="topbar">
-        <div class="brand"><h1>Neon Snake</h1><p>Glowy, smooth, portal-powered chaos.</p></div>
-        <div class="hud">
-          <div class="card"><span class="label">Score</span><span class="value" id="score">0</span></div>
-          <div class="card"><span class="label">Best</span><span class="value" id="best">0</span></div>
-          <div class="card"><span class="label">Speed</span><span class="value" id="speed">1.0x</span></div>
-          <div class="card"><span class="label">Walls</span><span class="value" id="walls">Deadly</span></div>
-          <div class="card"><span class="label">Power</span><span class="value" id="power">None</span></div>
-          <div class="card"><span class="label">Challenge</span><button id="createGroupBtn" style="margin-top:8px;width:100%;padding:8px 10px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--text);font-weight:700;cursor:pointer">Create group</button></div>
+        <div class="brand"><h1>Neon Snake</h1><p>Swipe or arrows. Keep it glowing.</p></div>
+        <div class="card"><span class="label">Score</span><span class="value" id="score">0</span></div>
+        <div class="card"><span class="label">Best</span><span class="value" id="best">0</span></div>
+        <div class="card"><span class="label">Power</span><span class="value" id="power">None</span></div>
+        <div class="actions">
+          <button class="btn" id="leaderboardBtn">Board</button>
+          <button class="btn" id="helpBtn">Help</button>
+          <button class="btn" id="createGroupBtn">Group</button>
         </div>
       </section>
-      <section class="play-area">
+      <section class="stage">
         <div class="board-wrap">
           <canvas id="gameCanvas" width="720" height="720"></canvas>
           <div class="overlay" id="overlay" hidden><div class="overlay-card"><h2 id="overlayTitle">Paused</h2><p id="overlayText">Tap space to continue the slither.</p></div></div>
         </div>
-        <aside class="sidebar">
-          <div class="card"><h3>Controls</h3><ul><li><strong>Arrows</strong> — move now</li><li><strong>Space</strong> — pause</li><li><strong>W</strong> — toggle wall mode</li><li><strong>A / Z</strong> — faster / slower</li><li><strong>X</strong> — fire weapon</li><li><strong>R</strong> — restart</li></ul></div>
-          <div class="card"><h3>Power Ups</h3><p class="tiny">Wrap, slowmo, magnet, and gun pickups now appear. Guns are useful because mines can spawn and get in your way.</p></div>
-                  <div class="card"><h3>Challenge Board</h3>
-            <div id="groupStatus" class="tiny">No group joined yet.</div>
-            <div id="shareRow" class="tiny" style="margin-top:10px;display:none">
-              <strong style="color:var(--cyan)">Invite URL</strong>
-              <div id="shareUrl" style="margin-top:6px;word-break:break-all;color:var(--muted)"></div>
-            </div>
-            <ol id="leaderboardList" style="margin:12px 0 0;padding-left:18px;display:grid;gap:8px;color:var(--text);font-size:.95rem"></ol>
-          </div>
-        </aside>
       </section>
     </main>
+
+    <div class="drawer" id="helpDrawer" hidden>
+      <div class="drawer-panel">
+        <h3>Help</h3>
+        <div class="tiny">Arrows or swipe to move. Press the same direction again to fire. Space pauses. R restarts. Grab power-ups, dodge mines, and abuse portals responsibly.</div>
+        <div style="margin-top:12px"><button class="btn" id="closeHelpBtn">Close</button></div>
+      </div>
+    </div>
+
+    <div class="drawer" id="leaderboardDrawer" hidden>
+      <div class="drawer-panel">
+        <h3>Challenge Board</h3>
+        <div id="groupStatus" class="tiny">No group joined yet.</div>
+        <div id="shareRow" class="tiny" style="margin-top:10px;display:none">
+          <strong style="color:var(--cyan)">Invite URL</strong>
+          <div id="shareUrl" style="margin-top:6px;word-break:break-all;color:var(--muted)"></div>
+        </div>
+        <ol id="leaderboardList" class="list"></ol>
+        <div style="margin-top:12px"><button class="btn" id="closeLeaderboardBtn">Close</button></div>
+      </div>
+    </div>
+
   </body>
 </html>
