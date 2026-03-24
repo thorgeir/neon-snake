@@ -28,6 +28,7 @@ async function boot(): Promise<void> {
     if (!touch) return;
     startX = touch.clientX;
     startY = touch.clientY;
+    canvas.dispatchEvent(new PointerEvent('pointerdown'));
   }, { passive: true });
 
   canvas.addEventListener('touchend', (event) => {

@@ -98,6 +98,15 @@ export class Game {
   }
 
   private bindEvents(): void {
+    this.canvas.addEventListener('pointerdown', () => {
+      this.audio.resume();
+      if (this.state === 'ready' || this.state === 'dead') {
+        void this.restart();
+        this.state = 'running';
+        this.hideOverlay();
+      }
+    });
+
     window.addEventListener('keydown', (event) => {
       const { key } = event;
       if (key in DIRS) {
