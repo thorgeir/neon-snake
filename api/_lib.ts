@@ -1,17 +1,11 @@
 import crypto from 'node:crypto';
 import { sql } from '@vercel/postgres';
+import type { VercelResponse } from '@vercel/node';
 
 const INVITE_SECRET = process.env.INVITE_SIGNING_SECRET;
 
-if (!INVITE_SECRET) {
-  console.warn('Missing INVITE_SIGNING_SECRET environment variable');
-}
-
-export function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
-  });
+export function sendJson(res: VercelResponse, status: number, body: unknown): void {
+  res.status(status).setHeader('content-type', 'application/json; charset=utf-8').send(JSON.stringify(body));
 }
 
 export function hashToken(value: string): string {
@@ -53,6 +47,8 @@ export async function getGroupByInviteToken(token: string) {
   return result.rows[0] ?? null;
 }
 
-export function getClientIp(req: Request): string | null {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+export function getClientIp(headers: Record<string, string | string[] | undefined>): string | null {
+  const forwarded = headers['x-forwarded-for'];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  return raw?.split(',')[0]?.trim() ?? null;
 }
