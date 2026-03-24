@@ -1,4 +1,6 @@
 import { AudioManager } from '../audio/AudioManager';
+import type { GroupInfo } from '../leaderboard/client';
+import { createGroup, fetchLeaderboard, loadSavedName, makeInviteUrl, saveGroup, saveName, startRun, submitScore } from '../leaderboard/client';
 import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
 import type { Direction, GameState, Mine, Particle, Point, PowerUp, Projectile, ScorePopup, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
 import { samePoint } from '../utils/math';
@@ -21,6 +23,9 @@ export class Game {
   private readonly overlayTitle: HTMLElement;
   private readonly overlayText: HTMLElement;
   private readonly audio = new AudioManager();
+  private group: GroupInfo | null;
+  private runToken: string | null = null;
+  private runStartedAt = 0;
 
   private state: GameState = 'ready';
   private wallMode: WallMode = 'death';
@@ -51,8 +56,9 @@ export class Game {
   private portalA: Point = { x: 0, y: 0 };
   private portalB: Point = { x: 0, y: 0 };
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, group: GroupInfo | null = null) {
     this.canvas = canvas;
+    this.group = group;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context unavailable');
     this.renderer = new GameRenderer(ctx);
@@ -70,6 +76,7 @@ export class Game {
     this.refreshHud();
     this.hideOverlay();
     this.draw(1);
+    void this.restart();
   }
 
   start(): void { requestAnimationFrame(this.frame); }
@@ -87,7 +94,7 @@ export class Game {
         event.preventDefault();
         this.audio.resume();
         if (this.state === 'ready' || this.state === 'dead') {
-          this.restart();
+          void this.restart();
           this.state = 'running';
           this.hideOverlay();
         }
@@ -115,7 +122,7 @@ export class Game {
       if (key.toLowerCase() === 'w') { this.wallMode = this.wallMode === 'death' ? 'wrap' : 'death'; this.refreshHud(); return; }
       if (key.toLowerCase() === 'a') { this.baseStepMs = Math.max(MIN_STEP_MS, this.baseStepMs - 12); this.refreshHud(); return; }
       if (key.toLowerCase() === 'z') { this.baseStepMs = Math.min(MAX_STEP_MS, this.baseStepMs + 12); this.refreshHud(); return; }
-      if (key.toLowerCase() === 'r') { this.restart(); return; }
+      if (key.toLowerCase() === 'r') { void this.restart(); return; }
       if (key.toLowerCase() === 'x' && this.state === 'running') this.fireWeapon();
     });
   }
@@ -154,6 +161,7 @@ export class Game {
           this.spawnDeathScene();
           this.state = 'dead';
           this.showOverlay('Game over', 'Arrow key to restart. R also works if you enjoy redundancy.');
+          void this.maybeHandleLeaderboardSubmit();
           this.accumulator = 0;
           break;
         }
@@ -165,7 +173,7 @@ export class Game {
     requestAnimationFrame(this.frame);
   };
 
-  private restart(): void {
+  private async restart(): Promise<void> {
     this.score = 0;
     this.baseStepMs = BASE_STEP_MS;
     this.state = 'running';
@@ -182,6 +190,16 @@ export class Game {
     this.resetRound();
     this.refreshHud();
     this.hideOverlay();
+    this.runStartedAt = Date.now();
+    this.runToken = null;
+    if (this.group) {
+      try {
+        const run = await startRun(this.group.inviteToken);
+        this.runToken = run.runToken;
+      } catch (error) {
+        console.error(error);
+      }
+    }
   }
 
   private resetRound(): void {
@@ -452,6 +470,48 @@ export class Game {
   }
 
   private hideOverlay(): void { this.overlay.hidden = true; }
+
+  private async maybeHandleLeaderboardSubmit(): Promise<void> {
+    if (!this.group || !this.runToken) return;
+    const playerName = window.prompt(`Submit score to ${this.group.name}? Enter your name:`, loadSavedName());
+    if (!playerName) return;
+    const trimmed = playerName.trim().slice(0, 24);
+    if (!trimmed) return;
+    saveName(trimmed);
+    try {
+      const result = await submitScore({
+        inviteToken: this.group.inviteToken,
+        runToken: this.runToken,
+        playerName: trimmed,
+        score: this.score,
+        durationMs: Math.max(0, Date.now() - this.runStartedAt),
+      });
+      const top = result.scores.slice(0, 5).map((entry, index) => `${index + 1}. ${entry.player_name} — ${entry.score}`).join('\n');
+      window.alert(`Score submitted to ${this.group.name}.\n\nTop scores:\n${top}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Score submit failed.';
+      window.alert(message);
+    }
+  }
+
+  async createChallengeGroup(): Promise<void> {
+    const existing = this.group ? `Current group: ${this.group.name}\n\n` : '';
+    const name = window.prompt(`${existing}Create a challenge group name:`, this.group?.name ?? 'Tox challenge');
+    if (!name) return;
+    const trimmed = name.trim().slice(0, 60);
+    if (!trimmed) return;
+    try {
+      this.group = await createGroup(trimmed);
+      saveGroup(this.group);
+      await navigator.clipboard.writeText(makeInviteUrl(this.group.inviteToken));
+      await this.restart();
+      const board = await fetchLeaderboard(this.group.inviteToken);
+      window.alert(`Group created: ${board.group.name}\nInvite link copied to clipboard.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to create group.';
+      window.alert(message);
+    }
+  }
 
   private draw(alpha: number): void {
     this.renderer.draw({
