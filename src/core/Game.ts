@@ -108,7 +108,7 @@ export class Game {
     });
 
     window.addEventListener('keydown', (event) => {
-      const keyMap: Record<string, string> = { a: 'ArrowLeft', s: 'ArrowDown', d: 'ArrowRight', f: 'ArrowUp', A: 'ArrowLeft', S: 'ArrowDown', D: 'ArrowRight', F: 'ArrowUp' };
+      const keyMap: Record<string, string> = { a: 'ArrowLeft', s: 'ArrowDown', d: 'ArrowRight', w: 'ArrowUp', A: 'ArrowLeft', S: 'ArrowDown', D: 'ArrowRight', W: 'ArrowUp' };
       const key = keyMap[event.key] ?? event.key;
       if (key in DIRS) {
         event.preventDefault();
