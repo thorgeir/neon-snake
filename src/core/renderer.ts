@@ -9,16 +9,6 @@ const lerpAngle = (a: number, b: number, t: number): number => {
   return a + diff * t;
 };
 
-const POWER_ICON: Record<PowerType, string> = {
-  wrap: '↻',
-  slowmo: '⏱',
-  magnet: '🧲',
-  laser: 'L',
-  pistol: 'P',
-  shotgun: 'S',
-  auto: 'A',
-};
-
 export class GameRenderer {
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
@@ -97,11 +87,55 @@ export class GameRenderer {
   private drawPowerUp(cell: number, position: Point, type: PowerType): void {
     const color = type === 'wrap' ? '#4df7ff' : type === 'slowmo' ? '#9b6bff' : type === 'magnet' ? '#7df0ff' : type === 'laser' ? '#ff4fd8' : type === 'pistol' ? '#4df7ff' : type === 'shotgun' ? '#ffd84d' : '#9b6bff';
     const { ctx } = this;
-    const x = position.x * cell + cell / 2; const y = position.y * cell + cell / 2;
-    ctx.save(); ctx.shadowBlur = 24; ctx.shadowColor = color; ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, y, cell * 0.24, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0b1120'; ctx.font = `${cell * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(POWER_ICON[type], x, y + 1); ctx.restore();
+    const x = position.x * cell + cell / 2;
+    const y = position.y * cell + cell / 2;
+    const size = cell * 0.52;
+    ctx.save();
+    ctx.shadowBlur = 22;
+    ctx.shadowColor = color;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(2, cell * 0.055);
+    ctx.translate(x, y);
+    this.drawPowerGlyph(type, size);
+    ctx.restore();
+  }
+
+  private drawPowerGlyph(type: PowerType, size: number): void {
+    const { ctx } = this;
+    const s = size;
+    if (type === 'wrap') {
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.3, 0.35, Math.PI * 1.82); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.18, -s * 0.28); ctx.lineTo(s * 0.34, -s * 0.2); ctx.lineTo(s * 0.16, -s * 0.08); ctx.stroke();
+      return;
+    }
+    if (type === 'slowmo') {
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -s * 0.18); ctx.moveTo(0, 0); ctx.lineTo(s * 0.14, 0); ctx.stroke();
+      return;
+    }
+    if (type === 'magnet') {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.22, -s * 0.12); ctx.lineTo(-s * 0.22, s * 0.12);
+      ctx.arc(0, s * 0.12, s * 0.22, Math.PI, 0, true);
+      ctx.lineTo(s * 0.22, -s * 0.12);
+      ctx.stroke();
+      return;
+    }
+    if (type === 'laser') {
+      ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.12); ctx.lineTo(-s * 0.1, -s * 0.12); ctx.lineTo(s * 0.05, -s * 0.02); ctx.lineTo(s * 0.3, -s * 0.22); ctx.stroke();
+      return;
+    }
+    if (type === 'pistol') {
+      ctx.beginPath(); ctx.rect(-s * 0.22, -s * 0.12, s * 0.34, s * 0.18); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-s * 0.02, 0); ctx.lineTo(-s * 0.1, s * 0.2); ctx.stroke();
+      return;
+    }
+    if (type === 'shotgun') {
+      ctx.beginPath(); ctx.moveTo(-s * 0.22, -s * 0.15); ctx.lineTo(s * 0.22, 0); ctx.moveTo(-s * 0.22, 0); ctx.lineTo(s * 0.22, 0); ctx.moveTo(-s * 0.22, s * 0.15); ctx.lineTo(s * 0.22, 0); ctx.stroke();
+      return;
+    }
+    ctx.beginPath(); ctx.moveTo(-s * 0.22, -s * 0.16); ctx.lineTo(-s * 0.22, s * 0.16); ctx.moveTo(0, -s * 0.16); ctx.lineTo(0, s * 0.16); ctx.moveTo(s * 0.22, -s * 0.16); ctx.lineTo(s * 0.22, s * 0.16); ctx.stroke();
   }
 
   private drawPortal(point: Point, cell: number, color: string): void {
@@ -115,10 +149,33 @@ export class GameRenderer {
 
   private drawFood(food: Point, cell: number, magnetized: boolean): void {
     const { ctx } = this;
-    const cx = food.x * cell + cell / 2; const cy = food.y * cell + cell / 2; const r = cell * 0.2;
-    ctx.save(); ctx.fillStyle = magnetized ? '#7df0ff' : '#ff4fd8'; ctx.shadowBlur = magnetized ? 36 : 28; ctx.shadowColor = magnetized ? '#7df0ff' : '#ff4fd8';
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.28, 0, Math.PI * 2); ctx.fill();
+    const cx = food.x * cell + cell / 2;
+    const cy = food.y * cell + cell / 2;
+    const color = magnetized ? '#7df0ff' : '#ff4fd8';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.shadowBlur = magnetized ? 36 : 28;
+    ctx.shadowColor = color;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(2, cell * 0.05);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI * 2 * i) / 8 - Math.PI / 2;
+      const r = i % 2 === 0 ? cell * 0.18 : cell * 0.08;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, cell * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-cell * 0.035, -cell * 0.035, cell * 0.03, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
