@@ -36,7 +36,10 @@ async function boot(): Promise<void> {
     if (!touch) return;
     const dx = touch.clientX - startX;
     const dy = touch.clientY - startY;
-    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+      return;
+    }
     const key = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp');
     window.dispatchEvent(new KeyboardEvent('keydown', { key }));
   }, { passive: true });
