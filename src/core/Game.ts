@@ -1,6 +1,7 @@
 import { AudioManager } from '../audio/AudioManager';
 import type { GroupInfo } from '../leaderboard/client';
-import { createGroup, fetchLeaderboard, loadSavedName, makeInviteUrl, saveGroup, saveName, startRun, submitScore } from '../leaderboard/client';
+import type { LeaderboardScore } from '../leaderboard/client';
+import { applyInviteToUrl, createGroup, fetchLeaderboard, loadSavedName, makeInviteUrl, saveGroup, saveName, startRun, submitScore } from '../leaderboard/client';
 import { BASE_STEP_MS, DIRS, GRID_SIZE, LOCAL_STORAGE_KEY, MAX_STEP_MS, MIN_STEP_MS } from '../config/game';
 import type { Direction, GameState, Mine, Particle, Point, PowerUp, Projectile, ScorePopup, StepResult, TimedEffect, WallMode, WeaponState } from '../types/game';
 import { samePoint } from '../utils/math';
@@ -22,6 +23,10 @@ export class Game {
   private readonly overlay: HTMLElement;
   private readonly overlayTitle: HTMLElement;
   private readonly overlayText: HTMLElement;
+  private readonly groupStatusEl: HTMLElement;
+  private readonly shareRowEl: HTMLElement;
+  private readonly shareUrlEl: HTMLElement;
+  private readonly leaderboardListEl: HTMLOListElement;
   private readonly audio = new AudioManager();
   private group: GroupInfo | null;
   private runToken: string | null = null;
@@ -70,11 +75,16 @@ export class Game {
     this.overlay = this.byId('overlay');
     this.overlayTitle = this.byId('overlayTitle');
     this.overlayText = this.byId('overlayText');
+    this.groupStatusEl = this.byId('groupStatus');
+    this.shareRowEl = this.byId('shareRow');
+    this.shareUrlEl = this.byId('shareUrl');
+    this.leaderboardListEl = this.byId('leaderboardList') as HTMLOListElement;
     this.best = this.loadBest();
     this.resetRound();
     this.bindEvents();
     this.refreshHud();
     this.hideOverlay();
+    this.renderGroupPanel();
     this.draw(1);
     void this.restart();
   }
@@ -486,11 +496,11 @@ export class Game {
         score: this.score,
         durationMs: Math.max(0, Date.now() - this.runStartedAt),
       });
-      const top = result.scores.slice(0, 5).map((entry, index) => `${index + 1}. ${entry.player_name} — ${entry.score}`).join('\n');
-      window.alert(`Score submitted to ${this.group.name}.\n\nTop scores:\n${top}`);
+      this.renderLeaderboard(result.scores);
+      this.groupStatusEl.textContent = `Joined group: ${this.group.name}`;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Score submit failed.';
-      window.alert(message);
+      this.groupStatusEl.textContent = message;
     }
   }
 
@@ -503,13 +513,49 @@ export class Game {
     try {
       this.group = await createGroup(trimmed);
       saveGroup(this.group);
-      await navigator.clipboard.writeText(makeInviteUrl(this.group.inviteToken));
+      applyInviteToUrl(this.group.inviteToken);
+      const inviteUrl = makeInviteUrl(this.group.inviteToken);
+      await navigator.clipboard.writeText(inviteUrl);
       await this.restart();
       const board = await fetchLeaderboard(this.group.inviteToken);
-      window.alert(`Group created: ${board.group.name}\nInvite link copied to clipboard.`);
+      this.groupStatusEl.textContent = `Joined group: ${board.group.name}`;
+      this.renderLeaderboard(board.scores);
+      this.renderGroupPanel();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to create group.';
-      window.alert(message);
+      this.groupStatusEl.textContent = message;
+    }
+  }
+
+  private renderGroupPanel(): void {
+    if (!this.group) {
+      this.groupStatusEl.textContent = 'No group joined yet.';
+      this.shareRowEl.style.display = 'none';
+      this.shareUrlEl.textContent = '';
+      this.leaderboardListEl.innerHTML = '';
+      applyInviteToUrl(null);
+      return;
+    }
+    const inviteUrl = makeInviteUrl(this.group.inviteToken);
+    applyInviteToUrl(this.group.inviteToken);
+    this.groupStatusEl.textContent = `Joined group: ${this.group.name}`;
+    this.shareRowEl.style.display = 'block';
+    this.shareUrlEl.textContent = inviteUrl;
+  }
+
+  private renderLeaderboard(scores: LeaderboardScore[]): void {
+    this.leaderboardListEl.innerHTML = '';
+    if (scores.length === 0) {
+      const item = document.createElement('li');
+      item.textContent = 'No scores yet. Be the first to embarrass your friends.';
+      item.style.color = 'var(--muted)';
+      this.leaderboardListEl.appendChild(item);
+      return;
+    }
+    for (const entry of scores.slice(0, 10)) {
+      const item = document.createElement('li');
+      item.innerHTML = `<strong style="color:var(--cyan)">${entry.player_name}</strong> <span style="color:var(--muted)">—</span> ${entry.score}`;
+      this.leaderboardListEl.appendChild(item);
     }
   }
 

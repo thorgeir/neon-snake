@@ -31,7 +31,7 @@
       .sidebar .tiny { color:var(--muted); font-size:.88rem; line-height:1.4; }
       @media (max-width:860px) { .play-area { grid-template-columns:1fr; } .hud { grid-template-columns:repeat(2,minmax(120px,1fr)); } }
     </style>
-    <script type="module" crossorigin src="/assets/index-5XySkouI.js"></script>
+    <script type="module" crossorigin src="/assets/index-DOVzBBqi.js"></script>
   </head>
   <body>
     <main class="shell">
@@ -54,6 +54,14 @@
         <aside class="sidebar">
           <div class="card"><h3>Controls</h3><ul><li><strong>Arrows</strong> — move now</li><li><strong>Space</strong> — pause</li><li><strong>W</strong> — toggle wall mode</li><li><strong>A / Z</strong> — faster / slower</li><li><strong>X</strong> — fire weapon</li><li><strong>R</strong> — restart</li></ul></div>
           <div class="card"><h3>Power Ups</h3><p class="tiny">Wrap, slowmo, magnet, and gun pickups now appear. Guns are useful because mines can spawn and get in your way.</p></div>
+                  <div class="card"><h3>Challenge Board</h3>
+            <div id="groupStatus" class="tiny">No group joined yet.</div>
+            <div id="shareRow" class="tiny" style="margin-top:10px;display:none">
+              <strong style="color:var(--cyan)">Invite URL</strong>
+              <div id="shareUrl" style="margin-top:6px;word-break:break-all;color:var(--muted)"></div>
+            </div>
+            <ol id="leaderboardList" style="margin:12px 0 0;padding-left:18px;display:grid;gap:8px;color:var(--text);font-size:.95rem"></ol>
+          </div>
         </aside>
       </section>
     </main>
