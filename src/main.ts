@@ -22,6 +22,27 @@ async function boot(): Promise<void> {
   const game = new Game(canvas, group);
   game.start();
   (window as Window & { neonSnakeGame?: Game }).neonSnakeGame = game;
+
+  let startX = 0;
+  let startY = 0;
+  canvas.addEventListener('touchstart', (event) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    startX = touch.clientX;
+    startY = touch.clientY;
+  }, { passive: true });
+
+  canvas.addEventListener('touchend', (event) => {
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - startX;
+    const dy = touch.clientY - startY;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    const key = Math.abs(dx) > Math.abs(dy)
+      ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft')
+      : (dy > 0 ? 'ArrowDown' : 'ArrowUp');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  }, { passive: true });
 }
 
 void boot();
